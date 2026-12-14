@@ -48,6 +48,7 @@ CREATE TABLE IF NOT EXISTS public.products (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   name TEXT NOT NULL CHECK (char_length(trim(name)) > 0),
   price INTEGER NOT NULL CHECK (price >= 0),
+  mrp INTEGER CHECK (mrp IS NULL OR mrp >= 0),
   category TEXT NOT NULL CHECK (
     category IN (
       'Watches',
@@ -58,8 +59,11 @@ CREATE TABLE IF NOT EXISTS public.products (
       'Home Gadgets'
     )
   ),
+  brand TEXT NOT NULL DEFAULT '',
   description TEXT NOT NULL DEFAULT '',
   image_url TEXT NOT NULL CHECK (char_length(trim(image_url)) > 0),
+  extra_images TEXT[] NOT NULL DEFAULT '{}',
+  specifications JSONB NOT NULL DEFAULT '{}'::jsonb,
   in_stock BOOLEAN NOT NULL DEFAULT TRUE,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );

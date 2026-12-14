@@ -1,8 +1,15 @@
 'use client';
 
-import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import Link from 'next/link';
+import { CheckCircle2, X } from 'lucide-react';
 import { CART_STORAGE_KEY } from '@/lib/constants';
 import type { CartItem, Product } from '@/types/product';
+
+interface CartToastState {
+  id: number;
+  productName: string;
+}
 
 interface CartContextValue {
   items: CartItem[];
@@ -24,6 +31,8 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
   const [items, setItems] = useState<CartItem[]>([]);
   const [isHydrated, setIsHydrated] = useState(false);
   const [isDrawerOpen, setIsDrawerOpen] = useState(false);
+  const [toast, setToast] = useState<CartToastState | null>(null);
+  const toastTimerRef = useRef<number | null>(null);
 
   // Hydrate cart safely from localStorage on the client
   useEffect(() => {
@@ -59,6 +68,14 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
     }
   }, [items, isHydrated]);
 
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current) {
+        window.clearTimeout(toastTimerRef.current);
+      }
+    };
+  }, []);
+
   const openDrawer = useCallback(() => setIsDrawerOpen(true), []);
   const closeDrawer = useCallback(() => setIsDrawerOpen(false), []);
 
@@ -76,6 +93,14 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
       }
       return [...prev, { product, quantity: qtyToAdd }];
     });
+
+    if (toastTimerRef.current) {
+      window.clearTimeout(toastTimerRef.current);
+    }
+    setToast({ id: Date.now(), productName: product.name });
+    toastTimerRef.current = window.setTimeout(() => {
+      setToast(null);
+    }, 3800);
   }, []);
 
   const removeItem = useCallback((productId: string) => {
@@ -137,7 +162,46 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
     ]
   );
 
-  return <CartContext.Provider value={value}>{children}</CartContext.Provider>;
+  return (
+    <CartContext.Provider value={value}>
+      {children}
+
+      {/* Toast Notification with "View Cart" link */}
+      {toast && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="fixed top-20 right-4 left-4 sm:left-auto sm:w-96 z-50 flex items-center justify-between gap-3 rounded-2xl bg-[#0A2558] text-white px-4 py-3 shadow-xl border border-white/10"
+        >
+          <div className="flex items-center gap-2.5 min-w-0">
+            <CheckCircle2 className="w-5 h-5 text-[#25D366] shrink-0" />
+            <div className="min-w-0">
+              <p className="text-xs font-bold">Added to cart</p>
+              <p className="text-[11px] text-white/80 truncate">{toast.productName}</p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2 shrink-0">
+            <Link
+              href="/cart"
+              onClick={() => setToast(null)}
+              className="px-3 py-1.5 rounded-lg bg-[#0D5BC6] hover:bg-[#196FE5] text-white text-xs font-bold whitespace-nowrap"
+            >
+              View Cart
+            </Link>
+            <button
+              type="button"
+              onClick={() => setToast(null)}
+              aria-label="Dismiss notification"
+              className="p-1 text-white/70 hover:text-white"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+        </div>
+      )}
+    </CartContext.Provider>
+  );
 }
 
 export function useCart(): CartContextValue {

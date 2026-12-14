@@ -1,7 +1,8 @@
 import { unstable_noStore as noStore } from 'next/cache';
 import { createPublicAnonClient } from '@/lib/supabase/server';
 import { getSupabaseEnv } from '@/lib/supabase/env';
-import type { Product } from '@/types/product';
+import { normalizeProductRow } from '@/lib/validation/product';
+import type { Product, ProductCategory } from '@/types/product';
 
 export interface PublicProductsResult {
   products: Product[];
@@ -34,7 +35,7 @@ export async function fetchPublicProducts(): Promise<PublicProductsResult> {
 
   const { data, error } = await supabase
     .from('products')
-    .select('id, name, price, category, description, image_url, in_stock, created_at')
+    .select('*')
     .order('created_at', { ascending: false });
 
   if (error) {
@@ -46,7 +47,9 @@ export async function fetchPublicProducts(): Promise<PublicProductsResult> {
   }
 
   return {
-    products: (data ?? []) as Product[],
+    products: (data ?? []).map((row) =>
+      normalizeProductRow(row as Record<string, unknown>)
+    ),
     error: null,
     configured: true,
   };
@@ -91,7 +94,7 @@ export async function fetchPublicProductById(
 
   const { data, error } = await supabase
     .from('products')
-    .select('id, name, price, category, description, image_url, in_stock, created_at')
+    .select('*')
     .eq('id', id)
     .maybeSingle();
 
@@ -107,5 +110,32 @@ export async function fetchPublicProductById(
     return { product: null, error: null, notFound: true };
   }
 
-  return { product: data as Product, error: null, notFound: false };
+  return {
+    product: normalizeProductRow(data as Record<string, unknown>),
+    error: null,
+    notFound: false,
+  };
+}
+
+/**
+ * Fetch up to 8 similar products from the same category (excluding current product).
+ */
+export async function fetchSimilarProducts(
+  category: ProductCategory,
+  excludeId: string
+): Promise<Product[]> {
+  noStore();
+  const supabase = createPublicAnonClient();
+  if (!supabase) return [];
+
+  const { data, error } = await supabase
+    .from('products')
+    .select('*')
+    .eq('category', category)
+    .neq('id', excludeId)
+    .order('created_at', { ascending: false })
+    .limit(8);
+
+  if (error || !data) return [];
+  return data.map((row) => normalizeProductRow(row as Record<string, unknown>));
 }

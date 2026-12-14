@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { requireOwnerSession } from '@/lib/auth/owner';
-import { validateProductPayload } from '@/lib/validation/product';
+import { normalizeProductRow, validateProductPayload } from '@/lib/validation/product';
 
 export async function GET() {
   const auth = await requireOwnerSession();
@@ -8,7 +8,7 @@ export async function GET() {
 
   const { data, error } = await auth.supabase
     .from('products')
-    .select('id, name, price, category, description, image_url, in_stock, created_at')
+    .select('*')
     .order('created_at', { ascending: false });
 
   if (error) {
@@ -18,7 +18,11 @@ export async function GET() {
     );
   }
 
-  return NextResponse.json({ products: data ?? [] });
+  return NextResponse.json({
+    products: (data ?? []).map((row) =>
+      normalizeProductRow(row as Record<string, unknown>)
+    ),
+  });
 }
 
 export async function POST(request: Request) {
@@ -40,7 +44,7 @@ export async function POST(request: Request) {
   const { data, error } = await auth.supabase
     .from('products')
     .insert(parsed.data)
-    .select('id, name, price, category, description, image_url, in_stock, created_at')
+    .select('*')
     .single();
 
   if (error) {
@@ -50,5 +54,8 @@ export async function POST(request: Request) {
     );
   }
 
-  return NextResponse.json({ product: data }, { status: 201 });
+  return NextResponse.json(
+    { product: normalizeProductRow(data as Record<string, unknown>) },
+    { status: 201 }
+  );
 }

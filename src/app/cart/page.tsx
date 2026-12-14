@@ -80,21 +80,21 @@ export default function CartPage() {
                   className="flex gap-4 p-4 rounded-2xl border border-slate-100 bg-white shadow-xs"
                 >
                   <Link
-                    href={`/products/${product.id}`}
-                    className="relative w-24 h-24 rounded-xl overflow-hidden bg-[#F7FAFF] shrink-0"
+                    href={`/product/${product.id}`}
+                    className="relative w-24 h-24 rounded-xl overflow-hidden bg-white border border-slate-100 shrink-0 p-1"
                   >
                     <Image
                       src={product.image_url}
                       alt={product.name}
                       fill
                       sizes="96px"
-                      className="object-cover"
+                      className="object-contain p-1"
                     />
                   </Link>
 
                   <div className="flex-1 min-w-0">
                     <Link
-                      href={`/products/${product.id}`}
+                      href={`/product/${product.id}`}
                       className="text-sm sm:text-base font-bold text-[#0A2558] line-clamp-2 hover:text-[#0D5BC6]"
                     >
                       {product.name}

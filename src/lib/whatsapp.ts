@@ -13,22 +13,48 @@ export function buildWhatsAppUrl(message?: string): string {
 }
 
 /**
- * Build a pre-filled WhatsApp message for ordering a single product directly.
+ * Build the canonical product page URL when site origin is known.
  */
-export function buildSingleProductWhatsAppMessage(product: Pick<Product, 'name' | 'price'>): string {
-  return [
+export function buildProductShareUrl(productId: string, origin?: string): string {
+  const base =
+    origin?.trim() ||
+    process.env.NEXT_PUBLIC_SITE_URL?.trim().replace(/\/$/, '') ||
+    '';
+  return base ? `${base}/product/${productId}` : `/product/${productId}`;
+}
+
+/**
+ * Build a pre-filled WhatsApp message for buying a product directly ("Buy Now").
+ * Includes product name, price, quantity, product link, and "Name & delivery address:".
+ */
+export function buildSingleProductWhatsAppMessage(
+  product: Pick<Product, 'id' | 'name' | 'price'>,
+  quantity = 1,
+  productLink?: string
+): string {
+  const safeQty = Math.max(1, Math.floor(quantity));
+  const link = productLink || buildProductShareUrl(product.id);
+  const total = product.price * safeQty;
+
+  const lines = [
     'Hello Chennai Gadgets, I would like to buy:',
     '',
     `Product: ${product.name}`,
     `Price: ${formatINR(product.price)}`,
-    '',
-    'Name & delivery address:',
-  ].join('\n');
+    `Quantity: ${safeQty}`,
+  ];
+
+  if (safeQty > 1) {
+    lines.push(`Total: ${formatINR(total)}`);
+  }
+
+  lines.push(`Product Link: ${link}`, '', 'Name & delivery address:');
+  return lines.join('\n');
 }
 
 /**
  * Build a pre-filled WhatsApp message for ordering all items in the cart.
- * Lists each product, quantity, line price and grand total, ending with
+ * Lists each product, quantity, price and the grand total, ending with
  * "Name & delivery address:".
  */
 export function buildCartWhatsAppMessage(items: CartItem[]): string {

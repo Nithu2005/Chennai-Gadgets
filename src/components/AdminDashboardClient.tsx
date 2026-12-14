@@ -17,31 +17,76 @@ import {
   X,
 } from 'lucide-react';
 import { StoreLogo } from '@/components/StoreLogo';
-import { formatINR } from '@/lib/format';
-import { PRODUCT_CATEGORIES, type Product, type ProductCategory } from '@/types/product';
+import { calculateDiscountPercent, formatINR } from '@/lib/format';
+import { compressImageFile } from '@/lib/image/compress';
+import {
+  PRODUCT_CATEGORIES,
+  type Product,
+  type ProductCategory,
+  type ProductSpecifications,
+} from '@/types/product';
 
 interface AdminDashboardClientProps {
   initialProducts: Product[];
   ownerEmail: string;
 }
 
+interface SpecRow {
+  id: string;
+  key: string;
+  value: string;
+}
+
 interface ProductFormState {
   name: string;
   price: string;
+  mrp: string;
   category: ProductCategory;
+  brand: string;
   description: string;
   image_url: string;
+  extra_images: string[];
+  specs: SpecRow[];
   in_stock: boolean;
 }
 
-const EMPTY_FORM: ProductFormState = {
-  name: '',
-  price: '',
-  category: 'Watches',
-  description: '',
-  image_url: '',
-  in_stock: true,
-};
+const SUGGESTED_SPEC_KEYS = [
+  'Display Type',
+  'Strap Material',
+  'Case Material',
+  'Dial Colour',
+  'Size',
+  'Weight',
+  'Warranty',
+  'Country of Origin',
+];
+
+function makeSpecRows(specs?: ProductSpecifications): SpecRow[] {
+  if (!specs) return [];
+  return Object.entries(specs).map(([key, value], idx) => ({
+    id: `spec-${idx}-${Date.now()}`,
+    key,
+    value,
+  }));
+}
+
+function createEmptyForm(): ProductFormState {
+  return {
+    name: '',
+    price: '',
+    mrp: '',
+    category: 'Watches',
+    brand: '',
+    description: '',
+    image_url: '',
+    extra_images: [],
+    specs: [
+      { id: 'spec-default-1', key: 'Display Type', value: '' },
+      { id: 'spec-default-2', key: 'Strap Material', value: '' },
+    ],
+    in_stock: true,
+  };
+}
 
 export function AdminDashboardClient({
   initialProducts,
@@ -51,14 +96,17 @@ export function AdminDashboardClient({
   const [products, setProducts] = useState<Product[]>(initialProducts);
   const [searchQuery, setSearchQuery] = useState('');
   const [errorBanner, setErrorBanner] = useState<string | null>(null);
+  const [togglingId, setTogglingId] = useState<string | null>(null);
 
   // Add / Edit modal state
   const [isFormOpen, setIsFormOpen] = useState(false);
   const [editingProduct, setEditingProduct] = useState<Product | null>(null);
-  const [form, setForm] = useState<ProductFormState>(EMPTY_FORM);
+  const [form, setForm] = useState<ProductFormState>(createEmptyForm);
   const [formError, setFormError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
-  const [uploadingImage, setUploadingImage] = useState(false);
+  const [uploadingMain, setUploadingMain] = useState(false);
+  const [uploadingExtra, setUploadingExtra] = useState(false);
+  const [mainPreviewLocal, setMainPreviewLocal] = useState<string | null>(null);
 
   // Delete confirmation modal state
   const [deletingProduct, setDeletingProduct] = useState<Product | null>(null);
@@ -70,13 +118,22 @@ export function AdminDashboardClient({
     return products.filter(
       (p) =>
         p.name.toLowerCase().includes(q) ||
-        p.category.toLowerCase().includes(q)
+        p.category.toLowerCase().includes(q) ||
+        p.brand.toLowerCase().includes(q)
     );
   }, [products, searchQuery]);
 
+  const formDiscountPreview = useMemo(() => {
+    const p = Number(form.price);
+    const m = Number(form.mrp);
+    if (!Number.isFinite(p) || !Number.isFinite(m)) return null;
+    return calculateDiscountPercent(p, m);
+  }, [form.price, form.mrp]);
+
   const openAddModal = () => {
     setEditingProduct(null);
-    setForm(EMPTY_FORM);
+    setForm(createEmptyForm());
+    setMainPreviewLocal(null);
     setFormError(null);
     setIsFormOpen(true);
   };
@@ -86,41 +143,115 @@ export function AdminDashboardClient({
     setForm({
       name: product.name,
       price: String(product.price),
+      mrp: product.mrp ? String(product.mrp) : '',
       category: product.category,
+      brand: product.brand ?? '',
       description: product.description,
       image_url: product.image_url,
+      extra_images: product.extra_images ?? [],
+      specs: makeSpecRows(product.specifications),
       in_stock: product.in_stock,
     });
+    setMainPreviewLocal(null);
     setFormError(null);
     setIsFormOpen(true);
   };
 
-  const handleImageUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+  const uploadSingleFile = async (file: File): Promise<string> => {
+    const compressed = await compressImageFile(file, 1600, 0.85);
+    const fd = new FormData();
+    fd.append('file', compressed);
+
+    const res = await fetch('/api/admin/upload', {
+      method: 'POST',
+      body: fd,
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      throw new Error(data.error || 'Image upload failed.');
+    }
+    return data.url as string;
+  };
+
+  const handleMainImageUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
 
     setFormError(null);
-    setUploadingImage(true);
+    const previewUrl = URL.createObjectURL(file);
+    setMainPreviewLocal(previewUrl);
+    setUploadingMain(true);
+
     try {
-      const fd = new FormData();
-      fd.append('file', file);
-
-      const res = await fetch('/api/admin/upload', {
-        method: 'POST',
-        body: fd,
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        setFormError(data.error || 'Image upload failed.');
-        return;
-      }
-
-      setForm((prev) => ({ ...prev, image_url: data.url }));
-    } catch {
-      setFormError('Network error while uploading image.');
+      const uploadedUrl = await uploadSingleFile(file);
+      setForm((prev) => ({ ...prev, image_url: uploadedUrl }));
+    } catch (err) {
+      setFormError(err instanceof Error ? err.message : 'Image upload failed.');
     } finally {
-      setUploadingImage(false);
+      setUploadingMain(false);
     }
+  };
+
+  const handleExtraImagesUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = Array.from(e.target.files ?? []);
+    if (files.length === 0) return;
+
+    setFormError(null);
+    setUploadingExtra(true);
+
+    try {
+      const uploadedUrls: string[] = [];
+      for (const file of files.slice(0, 6)) {
+        const url = await uploadSingleFile(file);
+        uploadedUrls.push(url);
+      }
+      setForm((prev) => ({
+        ...prev,
+        extra_images: [...prev.extra_images, ...uploadedUrls].slice(0, 8),
+      }));
+    } catch (err) {
+      setFormError(err instanceof Error ? err.message : 'Extra image upload failed.');
+    } finally {
+      setUploadingExtra(false);
+      e.target.value = '';
+    }
+  };
+
+  const removeExtraImage = (index: number) => {
+    setForm((prev) => ({
+      ...prev,
+      extra_images: prev.extra_images.filter((_, idx) => idx !== index),
+    }));
+  };
+
+  const addSpecRow = (presetKey = '') => {
+    setForm((prev) => ({
+      ...prev,
+      specs: [
+        ...prev.specs,
+        {
+          id: `spec-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+          key: presetKey,
+          value: '',
+        },
+      ],
+    }));
+  };
+
+  const updateSpecRow = (id: string, field: 'key' | 'value', val: string) => {
+    setForm((prev) => ({
+      ...prev,
+      specs: prev.specs.map((row) =>
+        row.id === id ? { ...row, [field]: val } : row
+      ),
+    }));
+  };
+
+  const removeSpecRow = (id: string) => {
+    setForm((prev) => ({
+      ...prev,
+      specs: prev.specs.filter((row) => row.id !== id),
+    }));
   };
 
   const handleSaveProduct = async (e: React.FormEvent) => {
@@ -128,8 +259,17 @@ export function AdminDashboardClient({
     setFormError(null);
 
     if (!form.image_url.trim()) {
-      setFormError('Please upload a product image first.');
+      setFormError('Please upload a main product image first.');
       return;
+    }
+
+    const specifications: ProductSpecifications = {};
+    for (const row of form.specs) {
+      const k = row.key.trim();
+      const v = row.value.trim();
+      if (k && v) {
+        specifications[k] = v;
+      }
     }
 
     setSaving(true);
@@ -137,9 +277,13 @@ export function AdminDashboardClient({
       const payload = {
         name: form.name.trim(),
         price: Number(form.price),
+        mrp: form.mrp.trim() ? Number(form.mrp) : null,
         category: form.category,
+        brand: form.brand.trim(),
         description: form.description.trim(),
         image_url: form.image_url.trim(),
+        extra_images: form.extra_images,
+        specifications,
         in_stock: form.in_stock,
       };
 
@@ -177,6 +321,34 @@ export function AdminDashboardClient({
     }
   };
 
+  const handleQuickStockToggle = async (product: Product) => {
+    setTogglingId(product.id);
+    setErrorBanner(null);
+
+    try {
+      const res = await fetch(`/api/admin/products/${product.id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ in_stock: !product.in_stock }),
+      });
+
+      const data = await res.json();
+      if (!res.ok) {
+        setErrorBanner(data.error || 'Failed to update stock status.');
+        return;
+      }
+
+      setProducts((prev) =>
+        prev.map((item) => (item.id === data.product.id ? data.product : item))
+      );
+      router.refresh();
+    } catch {
+      setErrorBanner('Network error while updating stock status.');
+    } finally {
+      setTogglingId(null);
+    }
+  };
+
   const handleConfirmDelete = async () => {
     if (!deletingProduct) return;
     setDeleting(true);
@@ -208,6 +380,8 @@ export function AdminDashboardClient({
     router.refresh();
   };
 
+  const activeMainPreview = mainPreviewLocal || form.image_url;
+
   return (
     <div className="min-h-screen flex flex-col">
       {/* Admin Header */}
@@ -236,14 +410,14 @@ export function AdminDashboardClient({
               className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-xs sm:text-sm font-semibold text-[#0A2558]"
             >
               <LogOut className="w-4 h-4" />
-              <span>Sign Out</span>
+              <span className="hidden xs:inline">Sign Out</span>
             </button>
           </div>
         </div>
       </header>
 
       {/* Main Content */}
-      <main className="flex-1 max-w-6xl w-full mx-auto px-4 sm:px-6 py-6 sm:py-8 space-y-6">
+      <main className="flex-1 max-w-6xl w-full mx-auto px-4 sm:px-6 py-5 sm:py-8 space-y-5">
         {errorBanner && (
           <div
             role="alert"
@@ -264,24 +438,24 @@ export function AdminDashboardClient({
         )}
 
         {/* Toolbar */}
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3.5">
           <div>
-            <h1 className="text-2xl font-extrabold text-[#0A2558]">
+            <h1 className="text-xl sm:text-2xl font-extrabold text-[#0A2558]">
               Products ({products.length})
             </h1>
             <p className="text-xs sm:text-sm text-slate-500">
-              Add, update, toggle stock status, or delete store products.
+              Add, edit, toggle stock status, or delete store products.
             </p>
           </div>
 
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-2.5">
             <div className="relative flex-1 sm:w-64">
               <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
                 type="search"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Filter products..."
+                placeholder="Search products..."
                 className="w-full pl-9 pr-3 py-2.5 rounded-xl border border-slate-200 bg-white text-sm text-[#0A2558] focus:outline-none focus:ring-2 focus:ring-[#0D5BC6]"
               />
             </div>
@@ -303,92 +477,118 @@ export function AdminDashboardClient({
             <p className="text-base font-bold text-[#0A2558]">
               {products.length === 0
                 ? 'No products added yet'
-                : 'No products match your filter'}
+                : 'No products match your search'}
             </p>
             <p className="text-sm text-slate-500 mt-1">
               {products.length === 0
-                ? 'Click "Add Product" to publish your first gadget.'
+                ? 'Tap "Add Product" to publish your first gadget.'
                 : 'Try clearing the search box.'}
             </p>
           </div>
         ) : (
           <div className="rounded-2xl border border-slate-200 bg-white overflow-hidden shadow-xs">
             <div className="divide-y divide-slate-100">
-              {filteredProducts.map((product) => (
-                <div
-                  key={product.id}
-                  className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 p-4 hover:bg-slate-50/70 transition-colors"
-                >
-                  <div className="flex items-center gap-3.5 min-w-0">
-                    <div className="relative w-16 h-16 rounded-xl overflow-hidden bg-[#F7FAFF] shrink-0 border border-slate-100">
-                      <Image
-                        src={product.image_url}
-                        alt={product.name}
-                        fill
-                        sizes="64px"
-                        className="object-cover"
-                      />
+              {filteredProducts.map((product) => {
+                const discountPct = calculateDiscountPercent(product.price, product.mrp);
+                return (
+                  <div
+                    key={product.id}
+                    className="flex flex-col sm:flex-row sm:items-center justify-between gap-3.5 p-3.5 sm:p-4 hover:bg-slate-50/70 transition-colors"
+                  >
+                    <div className="flex items-center gap-3.5 min-w-0">
+                      <div className="relative w-16 h-16 rounded-xl overflow-hidden bg-white shrink-0 border border-slate-200 p-1">
+                        <Image
+                          src={product.image_url}
+                          alt={product.name}
+                          fill
+                          sizes="64px"
+                          className="object-contain p-0.5"
+                        />
+                      </div>
+
+                      <div className="min-w-0">
+                        <p className="text-sm sm:text-base font-bold text-[#0A2558] line-clamp-2 sm:truncate">
+                          {product.name}
+                        </p>
+                        <div className="flex items-center gap-2 mt-1 flex-wrap">
+                          <span className="text-sm font-extrabold text-[#0D5BC6]">
+                            {formatINR(product.price)}
+                          </span>
+                          {discountPct && product.mrp && (
+                            <span className="text-xs text-slate-400 line-through">
+                              {formatINR(product.mrp)}
+                            </span>
+                          )}
+                          <span className="px-2 py-0.5 rounded-full bg-[#EEF4FF] text-[#0A2558] text-[11px] font-semibold">
+                            {product.category}
+                          </span>
+                        </div>
+                      </div>
                     </div>
 
-                    <div className="min-w-0">
-                      <p className="text-sm sm:text-base font-bold text-[#0A2558] truncate">
-                        {product.name}
-                      </p>
-                      <div className="flex items-center gap-2 mt-1 flex-wrap">
-                        <span className="text-sm font-extrabold text-[#0D5BC6]">
-                          {formatINR(product.price)}
-                        </span>
-                        <span className="px-2 py-0.5 rounded-full bg-[#EEF4FF] text-[#0A2558] text-[11px] font-semibold">
-                          {product.category}
-                        </span>
+                    {/* Quick In-Stock Toggle + Edit + Delete */}
+                    <div className="flex items-center justify-between sm:justify-end gap-2 shrink-0 pt-2 sm:pt-0 border-t sm:border-t-0 border-slate-100">
+                      <button
+                        type="button"
+                        disabled={togglingId === product.id}
+                        onClick={() => handleQuickStockToggle(product)}
+                        className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold transition-colors ${
+                          product.in_stock
+                            ? 'bg-emerald-50 text-emerald-700 hover:bg-emerald-100'
+                            : 'bg-red-50 text-red-700 hover:bg-red-100'
+                        }`}
+                      >
                         <span
-                          className={`px-2 py-0.5 rounded-full text-[11px] font-semibold ${
-                            product.in_stock
-                              ? 'bg-emerald-50 text-emerald-700'
-                              : 'bg-red-50 text-red-700'
+                          className={`w-2 h-2 rounded-full ${
+                            product.in_stock ? 'bg-emerald-500' : 'bg-red-500'
                           }`}
-                        >
-                          {product.in_stock ? 'In Stock' : 'Out of Stock'}
+                        />
+                        <span>
+                          {togglingId === product.id
+                            ? 'Saving...'
+                            : product.in_stock
+                              ? 'In Stock'
+                              : 'Out of Stock'}
                         </span>
+                      </button>
+
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => openEditModal(product)}
+                          className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-[#0A2558]"
+                        >
+                          <Pencil className="w-3.5 h-3.5" />
+                          <span>Edit</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setDeletingProduct(product)}
+                          className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-red-200 bg-red-50 hover:bg-red-100 text-xs font-semibold text-red-700"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                          <span>Delete</span>
+                        </button>
                       </div>
                     </div>
                   </div>
-
-                  <div className="flex items-center gap-2 shrink-0 self-end sm:self-center">
-                    <button
-                      type="button"
-                      onClick={() => openEditModal(product)}
-                      className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-[#0A2558]"
-                    >
-                      <Pencil className="w-3.5 h-3.5" />
-                      <span>Edit</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setDeletingProduct(product)}
-                      className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-red-200 bg-red-50 hover:bg-red-100 text-xs font-semibold text-red-700"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                      <span>Delete</span>
-                    </button>
-                  </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           </div>
         )}
       </main>
 
-      {/* Add / Edit Product Modal */}
+      {/* Add / Edit Product Modal (Mobile-first full-height friendly) */}
       {isFormOpen && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#0A2558]/45 backdrop-blur-xs"
+          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center sm:p-4 bg-[#0A2558]/45 backdrop-blur-xs"
           role="dialog"
           aria-modal="true"
           aria-label={editingProduct ? 'Edit Product' : 'Add Product'}
         >
-          <div className="w-full max-w-lg max-h-[92vh] overflow-y-auto rounded-2xl bg-white p-5 sm:p-6 shadow-2xl">
-            <div className="flex items-center justify-between pb-3 border-b border-slate-100">
+          <div className="w-full sm:max-w-2xl max-h-[94vh] overflow-y-auto rounded-t-2xl sm:rounded-2xl bg-white p-4 sm:p-6 shadow-2xl">
+            <div className="flex items-center justify-between pb-3 border-b border-slate-100 sticky top-0 bg-white z-10">
               <h2 className="text-lg font-extrabold text-[#0A2558]">
                 {editingProduct ? 'Edit Product' : 'Add New Product'}
               </h2>
@@ -413,6 +613,7 @@ export function AdminDashboardClient({
             )}
 
             <form onSubmit={handleSaveProduct} className="mt-4 space-y-4">
+              {/* Name */}
               <div>
                 <label className="block text-xs font-bold text-[#0A2558] mb-1">
                   Product Name *
@@ -427,10 +628,11 @@ export function AdminDashboardClient({
                 />
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              {/* Price & MRP */}
+              <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="block text-xs font-bold text-[#0A2558] mb-1">
-                    Price (INR ₹) *
+                    Selling Price (₹) *
                   </label>
                   <input
                     type="number"
@@ -444,6 +646,29 @@ export function AdminDashboardClient({
                   />
                 </div>
 
+                <div>
+                  <label className="block text-xs font-bold text-[#0A2558] mb-1">
+                    MRP (₹, optional)
+                    {formDiscountPreview ? (
+                      <span className="ml-1.5 text-emerald-600">
+                        ({formDiscountPreview}% off)
+                      </span>
+                    ) : null}
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    step={1}
+                    value={form.mrp}
+                    onChange={(e) => setForm((f) => ({ ...f, mrp: e.target.value }))}
+                    placeholder="2999"
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-[#0D5BC6]"
+                  />
+                </div>
+              </div>
+
+              {/* Category & Brand */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block text-xs font-bold text-[#0A2558] mb-1">
                     Category *
@@ -465,38 +690,35 @@ export function AdminDashboardClient({
                     ))}
                   </select>
                 </div>
+
+                <div>
+                  <label className="block text-xs font-bold text-[#0A2558] mb-1">
+                    Brand (optional)
+                  </label>
+                  <input
+                    type="text"
+                    value={form.brand}
+                    onChange={(e) => setForm((f) => ({ ...f, brand: e.target.value }))}
+                    placeholder="e.g. Generic, boAt, Noise"
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-[#0D5BC6]"
+                  />
+                </div>
               </div>
 
+              {/* Main Image Upload */}
               <div>
                 <label className="block text-xs font-bold text-[#0A2558] mb-1">
-                  Description
-                </label>
-                <textarea
-                  rows={3}
-                  value={form.description}
-                  onChange={(e) =>
-                    setForm((f) => ({ ...f, description: e.target.value }))
-                  }
-                  placeholder="Key features, specs, warranty, package weight..."
-                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-[#0D5BC6]"
-                />
-              </div>
-
-              {/* Image Upload */}
-              <div>
-                <label className="block text-xs font-bold text-[#0A2558] mb-1">
-                  Product Image *
+                  Main Product Image * (auto-compressed for fast loading)
                 </label>
 
-                <div className="flex items-center gap-4">
-                  {form.image_url && (
-                    <div className="relative w-20 h-20 rounded-xl overflow-hidden border border-slate-200 bg-[#F7FAFF] shrink-0">
-                      <Image
-                        src={form.image_url}
-                        alt="Preview"
-                        fill
-                        sizes="80px"
-                        className="object-cover"
+                <div className="flex items-center gap-3.5">
+                  {activeMainPreview && (
+                    <div className="relative w-20 h-20 rounded-xl overflow-hidden border border-slate-200 bg-white shrink-0 p-1">
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img
+                        src={activeMainPreview}
+                        alt="Main preview"
+                        className="w-full h-full object-contain"
                       />
                     </div>
                   )}
@@ -505,25 +727,157 @@ export function AdminDashboardClient({
                     <input
                       type="file"
                       accept="image/jpeg,image/png,image/webp"
-                      onChange={handleImageUpload}
+                      onChange={handleMainImageUpload}
                       className="sr-only"
                     />
                     <div className="flex flex-col items-center gap-1">
-                      {uploadingImage ? (
+                      {uploadingMain ? (
                         <Loader2 className="w-5 h-5 text-[#0D5BC6] animate-spin" />
                       ) : (
                         <ImagePlus className="w-5 h-5 text-[#0D5BC6]" />
                       )}
                       <span className="text-xs font-semibold text-[#0A2558]">
-                        {uploadingImage
-                          ? 'Uploading to Supabase Storage...'
+                        {uploadingMain
+                          ? 'Compressing & uploading...'
                           : form.image_url
-                            ? 'Replace product photo'
-                            : 'Upload product photo (JPEG, PNG, WebP)'}
+                            ? 'Tap to replace main photo'
+                            : 'Tap to upload main photo'}
                       </span>
                     </div>
                   </label>
                 </div>
+              </div>
+
+              {/* Extra Images Upload */}
+              <div>
+                <div className="flex items-center justify-between mb-1">
+                  <label className="block text-xs font-bold text-[#0A2558]">
+                    Extra Gallery Images (optional, up to 8)
+                  </label>
+                  <label className="cursor-pointer inline-flex items-center gap-1 text-xs font-bold text-[#0D5BC6] hover:underline">
+                    <input
+                      type="file"
+                      multiple
+                      accept="image/jpeg,image/png,image/webp"
+                      onChange={handleExtraImagesUpload}
+                      className="sr-only"
+                    />
+                    {uploadingExtra ? (
+                      <>
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                        <span>Uploading...</span>
+                      </>
+                    ) : (
+                      <>
+                        <Plus className="w-3.5 h-3.5" />
+                        <span>Add Gallery Photos</span>
+                      </>
+                    )}
+                  </label>
+                </div>
+
+                {form.extra_images.length > 0 && (
+                  <div className="flex items-center gap-2.5 overflow-x-auto py-1">
+                    {form.extra_images.map((url, idx) => (
+                      <div
+                        key={`${url}-${idx}`}
+                        className="relative w-16 h-16 rounded-xl border border-slate-200 bg-white shrink-0 p-1"
+                      >
+                        <Image
+                          src={url}
+                          alt={`Extra ${idx + 1}`}
+                          fill
+                          sizes="64px"
+                          className="object-contain p-1"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => removeExtraImage(idx)}
+                          aria-label={`Remove extra image ${idx + 1}`}
+                          className="absolute -top-1.5 -right-1.5 w-5 h-5 rounded-full bg-red-600 text-white flex items-center justify-center shadow"
+                        >
+                          <X className="w-3 h-3" />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              {/* Specifications Key-Value Editor */}
+              <div className="rounded-xl border border-slate-200 bg-[#F9FBFF] p-3.5 space-y-3">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-bold text-[#0A2558]">
+                    Specifications (Product Details Table)
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => addSpecRow()}
+                    className="inline-flex items-center gap-1 text-xs font-bold text-[#0D5BC6] hover:underline"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    <span>Add Row</span>
+                  </button>
+                </div>
+
+                {/* Quick preset chips for easy phone entry */}
+                <div className="flex items-center gap-1.5 flex-wrap">
+                  {SUGGESTED_SPEC_KEYS.map((preset) => (
+                    <button
+                      key={preset}
+                      type="button"
+                      onClick={() => addSpecRow(preset)}
+                      className="px-2 py-0.5 rounded-full bg-white border border-slate-200 text-[11px] font-medium text-[#0A2558] hover:border-[#0D5BC6]"
+                    >
+                      + {preset}
+                    </button>
+                  ))}
+                </div>
+
+                <div className="space-y-2">
+                  {form.specs.map((row) => (
+                    <div key={row.id} className="flex items-center gap-2">
+                      <input
+                        type="text"
+                        value={row.key}
+                        onChange={(e) => updateSpecRow(row.id, 'key', e.target.value)}
+                        placeholder="Label (e.g. Strap Material)"
+                        className="w-2/5 px-2.5 py-2 rounded-lg border border-slate-200 bg-white text-xs focus:outline-none focus:ring-2 focus:ring-[#0D5BC6]"
+                      />
+                      <input
+                        type="text"
+                        value={row.value}
+                        onChange={(e) => updateSpecRow(row.id, 'value', e.target.value)}
+                        placeholder="Value (e.g. Stainless Steel)"
+                        className="flex-1 px-2.5 py-2 rounded-lg border border-slate-200 bg-white text-xs focus:outline-none focus:ring-2 focus:ring-[#0D5BC6]"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => removeSpecRow(row.id)}
+                        aria-label="Remove specification row"
+                        className="p-2 text-slate-400 hover:text-red-600"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              {/* Description */}
+              <div>
+                <label className="block text-xs font-bold text-[#0A2558] mb-1">
+                  Description (line breaks & bullet points preserved)
+                </label>
+                <textarea
+                  rows={4}
+                  value={form.description}
+                  onChange={(e) =>
+                    setForm((f) => ({ ...f, description: e.target.value }))
+                  }
+                  placeholder="• Feature 1&#10;• Feature 2&#10;Package weight: 128g"
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-[#0D5BC6]"
+                />
               </div>
 
               {/* In-Stock Toggle */}
@@ -531,7 +885,7 @@ export function AdminDashboardClient({
                 <div>
                   <p className="text-sm font-bold text-[#0A2558]">In Stock</p>
                   <p className="text-xs text-slate-500">
-                    Customers can add this product to cart
+                    Customers can add this product to cart or buy now
                   </p>
                 </div>
                 <button
@@ -553,7 +907,7 @@ export function AdminDashboardClient({
                 </button>
               </div>
 
-              <div className="flex items-center justify-end gap-2.5 pt-2">
+              <div className="flex items-center justify-end gap-2.5 pt-2 sticky bottom-0 bg-white py-2 border-t border-slate-100">
                 <button
                   type="button"
                   onClick={() => setIsFormOpen(false)}
@@ -563,7 +917,7 @@ export function AdminDashboardClient({
                 </button>
                 <button
                   type="submit"
-                  disabled={saving || uploadingImage}
+                  disabled={saving || uploadingMain || uploadingExtra}
                   className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#0D5BC6] hover:bg-[#0A4AA3] disabled:opacity-60 text-white text-sm font-bold"
                 >
                   {saving && <Loader2 className="w-4 h-4 animate-spin" />}

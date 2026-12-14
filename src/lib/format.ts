@@ -10,3 +10,17 @@ export function formatINR(amount: number): string {
     maximumFractionDigits: 0,
   }).format(safeAmount);
 }
+
+/**
+ * Compute integer discount percentage when MRP is strictly greater than selling price.
+ */
+export function calculateDiscountPercent(
+  price: number,
+  mrp: number | null | undefined
+): number | null {
+  if (!mrp || !Number.isFinite(mrp) || mrp <= price || price < 0) {
+    return null;
+  }
+  const pct = Math.round(((mrp - price) / mrp) * 100);
+  return pct > 0 ? pct : null;
+}

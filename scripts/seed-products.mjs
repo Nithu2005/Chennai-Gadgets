@@ -42,32 +42,78 @@ const STARTER_PRODUCTS = [
   {
     name: "Men's Silver Digital Sports Watch with Stainless Steel Strap",
     price: 160,
+    mrp: null,
     category: 'Watches',
-    description: 'Retro-style digital watch with stainless steel strap. Free size.',
+    brand: 'Generic',
+    description: [
+      'Retro-style digital sports watch with stainless steel strap. Free size.',
+      '',
+      '• Alarm, chronograph, backlight, and 12/24h time display',
+      '• Durable metal case with adjustable stainless steel strap',
+      '• Everyday water-resistant design',
+    ].join('\n'),
+    specifications: {
+      'Display Type': 'Digital (alarm, chrono, light, 12/24h)',
+      'Strap Material': 'Stainless Steel',
+      'Case Material': 'Metal',
+      'Dial Colour': 'Silver',
+      Size: 'Free Size',
+    },
     localImage: 'public/images/products/silver-digital-watch.jpg',
-    storagePath: 'starter/silver-digital-watch.jpg',
+    storagePath: 'starter/silver-digital-watch-v2.jpg',
+    legacyStoragePaths: ['starter/silver-digital-watch.jpg'],
   },
   {
     name: 'Men Luxury Silver Stainless Steel Analog Watch with Black Dial',
     price: 288,
+    mrp: null,
     category: 'Watches',
-    description:
+    brand: '',
+    description: [
       'Chronograph-style dial with date display and stainless steel bracelet. Package weight 128g.',
+      '',
+      '• Dual time dial with analog chronograph styling',
+      '• Date display window',
+      '• Stainless steel case/bezel and bracelet with clasp',
+    ].join('\n'),
+    specifications: {
+      'Display Type': 'Analog chronograph style',
+      'Date Display': 'Yes',
+      Dial: 'Dual time dial',
+      'Strap Material': 'Stainless Steel bracelet with clasp',
+      'Case Material': 'Stainless Steel',
+      'Dial Colour': 'Silver',
+      Weight: '128g',
+    },
     localImage: 'public/images/products/luxury-analog-watch.jpg',
     storagePath: 'starter/luxury-analog-watch.jpg',
+    legacyStoragePaths: [],
   },
   {
     name: 'Rose Gold Vintage Digital Watch',
     price: 216,
+    mrp: null,
     category: 'Watches',
-    description: 'Vintage-style digital watch in rose gold. Free size.',
+    brand: '',
+    description: [
+      'Vintage-style digital watch in rose gold. Free size.',
+      '',
+      '• Classic retro digital display with 24h mode',
+      '• Rose gold metal bracelet strap',
+    ].join('\n'),
+    specifications: {
+      'Display Type': 'Digital',
+      'Strap Material': 'Metal bracelet',
+      'Dial Colour': 'Rose Gold',
+      Size: 'Free Size',
+    },
     localImage: 'public/images/products/rose-gold-digital-watch.jpg',
-    storagePath: 'starter/rose-gold-digital-watch.jpg',
+    storagePath: 'starter/rose-gold-digital-watch-v2.jpg',
+    legacyStoragePaths: ['starter/rose-gold-digital-watch.jpg'],
   },
 ];
 
 async function main() {
-  // Ensure bucket exists
   const { data: buckets } = await supabase.storage.listBuckets();
   const exists = buckets?.some((b) => b.name === BUCKET_NAME);
   if (!exists) {
@@ -89,6 +135,11 @@ async function main() {
 
     if (uploadError) throw uploadError;
 
+    // Clean up old Meesho image files from Storage if present
+    if (item.legacyStoragePaths.length > 0) {
+      await supabase.storage.from(BUCKET_NAME).remove(item.legacyStoragePaths);
+    }
+
     const {
       data: { publicUrl },
     } = supabase.storage.from(BUCKET_NAME).getPublicUrl(item.storagePath);
@@ -99,28 +150,57 @@ async function main() {
       .eq('name', item.name)
       .maybeSingle();
 
+    const basePayload = {
+      price: item.price,
+      category: item.category,
+      description: item.description,
+      image_url: publicUrl,
+      in_stock: true,
+    };
+
+    const extendedPayload = {
+      ...basePayload,
+      mrp: item.mrp,
+      brand: item.brand,
+      extra_images: [],
+      specifications: item.specifications,
+    };
+
     if (existing) {
-      const { error: updateErr } = await supabase
+      let { error: updateErr } = await supabase
         .from('products')
-        .update({
-          price: item.price,
-          category: item.category,
-          description: item.description,
-          image_url: publicUrl,
-          in_stock: true,
-        })
+        .update(extendedPayload)
         .eq('id', existing.id);
+
+      // Graceful fallback if migration_v2.sql hasn't been run in Supabase yet
+      if (updateErr && /column/i.test(updateErr.message || '')) {
+        console.warn(
+          `[Note] Run supabase/migration_v2.sql to enable brand/mrp/specifications columns. Updating core fields for: ${item.name}`
+        );
+        const fallbackRes = await supabase
+          .from('products')
+          .update(basePayload)
+          .eq('id', existing.id);
+        updateErr = fallbackRes.error;
+      }
+
       if (updateErr) throw updateErr;
       console.log(`Updated starter product: ${item.name}`);
     } else {
-      const { error: insertErr } = await supabase.from('products').insert({
-        name: item.name,
-        price: item.price,
-        category: item.category,
-        description: item.description,
-        image_url: publicUrl,
-        in_stock: true,
-      });
+      let { error: insertErr } = await supabase
+        .from('products')
+        .insert({ name: item.name, ...extendedPayload });
+
+      if (insertErr && /column/i.test(insertErr.message || '')) {
+        console.warn(
+          `[Note] Run supabase/migration_v2.sql to enable brand/mrp/specifications columns. Inserting core fields for: ${item.name}`
+        );
+        const fallbackRes = await supabase
+          .from('products')
+          .insert({ name: item.name, ...basePayload });
+        insertErr = fallbackRes.error;
+      }
+
       if (insertErr) throw insertErr;
       console.log(`Inserted starter product: ${item.name}`);
     }

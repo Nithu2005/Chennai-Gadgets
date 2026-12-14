@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { requireOwnerSession } from '@/lib/auth/owner';
-import { validateProductPayload } from '@/lib/validation/product';
+import { normalizeProductRow, validateProductPayload } from '@/lib/validation/product';
 
 const UUID_REGEX =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -24,6 +24,37 @@ export async function PATCH(
     return NextResponse.json({ error: 'Invalid JSON payload.' }, { status: 400 });
   }
 
+  // Allow fast stock-only toggle `{ in_stock: boolean }` from the admin product list
+  if (
+    body &&
+    typeof body === 'object' &&
+    Object.keys(body as Record<string, unknown>).length === 1 &&
+    typeof (body as Record<string, unknown>).in_stock === 'boolean'
+  ) {
+    const inStock = (body as { in_stock: boolean }).in_stock;
+    const { data, error } = await auth.supabase
+      .from('products')
+      .update({ in_stock: inStock })
+      .eq('id', id)
+      .select('*')
+      .maybeSingle();
+
+    if (error) {
+      return NextResponse.json(
+        { error: error.message || 'Failed to update stock status.' },
+        { status: 403 }
+      );
+    }
+
+    if (!data) {
+      return NextResponse.json({ error: 'Product not found.' }, { status: 404 });
+    }
+
+    return NextResponse.json({
+      product: normalizeProductRow(data as Record<string, unknown>),
+    });
+  }
+
   const parsed = validateProductPayload(body);
   if (!parsed.ok) {
     return NextResponse.json({ error: parsed.error }, { status: 400 });
@@ -33,7 +64,7 @@ export async function PATCH(
     .from('products')
     .update(parsed.data)
     .eq('id', id)
-    .select('id, name, price, category, description, image_url, in_stock, created_at')
+    .select('*')
     .maybeSingle();
 
   if (error) {
@@ -47,7 +78,9 @@ export async function PATCH(
     return NextResponse.json({ error: 'Product not found.' }, { status: 404 });
   }
 
-  return NextResponse.json({ product: data });
+  return NextResponse.json({
+    product: normalizeProductRow(data as Record<string, unknown>),
+  });
 }
 
 export async function DELETE(

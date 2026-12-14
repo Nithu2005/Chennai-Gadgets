@@ -85,22 +85,22 @@ export function CartDrawer() {
                   className="flex gap-3.5 p-3 rounded-2xl border border-slate-100 bg-white shadow-xs"
                 >
                   <Link
-                    href={`/products/${product.id}`}
+                    href={`/product/${product.id}`}
                     onClick={closeDrawer}
-                    className="relative w-20 h-20 rounded-xl overflow-hidden bg-[#F7FAFF] shrink-0"
+                    className="relative w-20 h-20 rounded-xl overflow-hidden bg-white border border-slate-100 shrink-0 p-1"
                   >
                     <Image
                       src={product.image_url}
                       alt={product.name}
                       fill
                       sizes="80px"
-                      className="object-cover"
+                      className="object-contain p-1"
                     />
                   </Link>
 
                   <div className="flex-1 min-w-0">
                     <Link
-                      href={`/products/${product.id}`}
+                      href={`/product/${product.id}`}
                       onClick={closeDrawer}
                       className="text-sm font-semibold text-[#0A2558] line-clamp-2 hover:text-[#0D5BC6]"
                     >
