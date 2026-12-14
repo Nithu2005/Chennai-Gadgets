@@ -1,13 +1,16 @@
 'use client';
 
+import { useCallback } from 'react';
 import Image from 'next/image';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { Minus, Plus, ShoppingBag, Trash2, X } from 'lucide-react';
 import { useCart } from '@/context/CartContext';
+import { useWhatsAppLink } from '@/hooks/useWhatsAppLink';
 import { formatINR } from '@/lib/format';
-import { buildCartWhatsAppMessage, buildWhatsAppUrl } from '@/lib/whatsapp';
+import { buildCartWhatsAppMessage } from '@/lib/whatsapp';
 import { WhatsAppIcon } from '@/components/StoreLogo';
+import { WhatsAppFallbackNote } from '@/components/WhatsAppFallbackNote';
 
 /**
  * Slide-over cart drawer accessible from any public page via the header cart badge.
@@ -25,11 +28,20 @@ export function CartDrawer() {
     clearCart,
   } = useCart();
 
+  const buildOrderMessage = useCallback(
+    () => buildCartWhatsAppMessage(items),
+    [items]
+  );
+
+  const {
+    href: orderHref,
+    webFallbackHref,
+    isMobile,
+  } = useWhatsAppLink(buildOrderMessage);
+
   if (pathname.startsWith('/admin') || !isDrawerOpen) {
     return null;
   }
-
-  const whatsAppOrderUrl = buildWhatsAppUrl(buildCartWhatsAppMessage(items));
 
   return (
     <div className="fixed inset-0 z-50 flex justify-end" role="dialog" aria-modal="true" aria-label="Shopping Cart">
@@ -160,14 +172,16 @@ export function CartDrawer() {
             </div>
 
             <a
-              href={whatsAppOrderUrl}
-              target="_blank"
-              rel="noopener noreferrer"
+              href={orderHref}
+              target={isMobile ? undefined : '_blank'}
+              rel={isMobile ? undefined : 'noopener noreferrer'}
               className="flex items-center justify-center gap-2 w-full py-3.5 rounded-xl bg-[#25D366] hover:bg-[#1EBE5D] text-white font-bold text-sm shadow-sm transition-colors"
             >
               <WhatsAppIcon className="w-5 h-5" />
               <span>Order on WhatsApp</span>
             </a>
+
+            <WhatsAppFallbackNote webFallbackHref={webFallbackHref} compact />
 
             <div className="flex items-center justify-between gap-2 pt-1">
               <Link

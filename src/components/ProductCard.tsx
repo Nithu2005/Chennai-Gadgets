@@ -1,42 +1,42 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useState } from 'react';
 import Image from 'next/image';
 import Link from 'next/link';
 import { Check, ShoppingCart } from 'lucide-react';
 import { WhatsAppIcon } from '@/components/StoreLogo';
 import { useCart } from '@/context/CartContext';
+import { useWhatsAppLink } from '@/hooks/useWhatsAppLink';
 import { calculateDiscountPercent, formatINR } from '@/lib/format';
 import {
   buildProductShareUrl,
   buildSingleProductWhatsAppMessage,
-  buildWhatsAppUrl,
 } from '@/lib/whatsapp';
 import type { Product } from '@/types/product';
 
 /**
  * Public product card — clean white square image (object-contain), title,
  * INR price (+ optional MRP/discount), and equal-sized "Add to Cart" & "Buy Now" buttons.
- * Contains zero admin/management controls.
+ * "Buy Now" is a plain `<a href="...">` computed on client for instant native navigation.
  */
 export function ProductCard({ product }: { product: Product }) {
   const { addItem } = useCart();
   const [justAdded, setJustAdded] = useState(false);
-  const [origin, setOrigin] = useState('');
 
-  useEffect(() => {
-    setOrigin(window.location.origin);
-  }, []);
+  const buildMessage = useCallback(
+    (origin: string) =>
+      buildSingleProductWhatsAppMessage(
+        product,
+        1,
+        buildProductShareUrl(product.id, origin)
+      ),
+    [product]
+  );
+
+  const { href: buyNowHref, isMobile } = useWhatsAppLink(buildMessage);
 
   const discountPct = calculateDiscountPercent(product.price, product.mrp);
   const productHref = `/product/${product.id}`;
-  const buyNowUrl = buildWhatsAppUrl(
-    buildSingleProductWhatsAppMessage(
-      product,
-      1,
-      buildProductShareUrl(product.id, origin)
-    )
-  );
 
   const handleAddToCart = () => {
     if (!product.in_stock) return;
@@ -90,7 +90,7 @@ export function ProductCard({ product }: { product: Product }) {
           )}
         </div>
 
-        {/* Equal-sized Add to Cart & Buy Now buttons */}
+        {/* Equal-sized Add to Cart & plain <a> Buy Now */}
         <div className="mt-auto pt-3 grid grid-cols-1 sm:grid-cols-2 gap-2">
           <button
             type="button"
@@ -121,9 +121,9 @@ export function ProductCard({ product }: { product: Product }) {
 
           {product.in_stock ? (
             <a
-              href={buyNowUrl}
-              target="_blank"
-              rel="noopener noreferrer"
+              href={buyNowHref}
+              target={isMobile ? undefined : '_blank'}
+              rel={isMobile ? undefined : 'noopener noreferrer'}
               className="h-10 w-full inline-flex items-center justify-center gap-1.5 px-2.5 rounded-lg bg-[#25D366] hover:bg-[#1EBE5D] text-white text-xs font-bold transition-colors"
             >
               <WhatsAppIcon className="w-3.5 h-3.5 shrink-0" />

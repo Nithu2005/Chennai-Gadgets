@@ -60,12 +60,46 @@ export async function PATCH(
     return NextResponse.json({ error: parsed.error }, { status: 400 });
   }
 
-  const { data, error } = await auth.supabase
+  let { data, error } = await auth.supabase
     .from('products')
     .update(parsed.data)
     .eq('id', id)
     .select('*')
     .maybeSingle();
+
+  if (error && /schema cache|column/i.test(error.message || '')) {
+    const hasV2Data =
+      parsed.data.mrp !== null ||
+      Boolean(parsed.data.brand) ||
+      parsed.data.extra_images.length > 0 ||
+      Object.keys(parsed.data.specifications).length > 0;
+
+    if (!hasV2Data) {
+      const fallback = await auth.supabase
+        .from('products')
+        .update({
+          name: parsed.data.name,
+          price: parsed.data.price,
+          category: parsed.data.category,
+          description: parsed.data.description,
+          image_url: parsed.data.image_url,
+          in_stock: parsed.data.in_stock,
+        })
+        .eq('id', id)
+        .select('*')
+        .maybeSingle();
+      data = fallback.data;
+      error = fallback.error;
+    } else {
+      return NextResponse.json(
+        {
+          error:
+            'Please run supabase/migration_v2.sql in Supabase SQL Editor to enable MRP, Brand, Extra Images, and Specifications.',
+        },
+        { status: 400 }
+      );
+    }
+  }
 
   if (error) {
     return NextResponse.json(

@@ -8,8 +8,9 @@ import { TrustFooter } from '@/components/TrustFooter';
 import { CategoryIcon } from '@/components/CategoryIcons';
 import { ProductCard } from '@/components/ProductCard';
 import { WhatsAppIcon } from '@/components/StoreLogo';
+import { useWhatsAppLink } from '@/hooks/useWhatsAppLink';
 import { WHATSAPP_DISPLAY_NUMBER } from '@/lib/constants';
-import { buildGeneralSupportWhatsAppUrl } from '@/lib/whatsapp';
+import { GENERAL_WHATSAPP_MESSAGE } from '@/lib/whatsapp';
 import { PRODUCT_CATEGORIES, type Product } from '@/types/product';
 
 interface StorefrontClientProps {
@@ -27,6 +28,7 @@ export function StorefrontClient({
 }: StorefrontClientProps) {
   const [selectedCategory, setSelectedCategory] = useState<string>(initialCategory);
   const [searchQuery, setSearchQuery] = useState<string>(initialQuery);
+  const { href: chatHref, isMobile } = useWhatsAppLink(GENERAL_WHATSAPP_MESSAGE);
 
   const filteredProducts = useMemo(() => {
     const normalizedQuery = searchQuery.trim().toLowerCase();
@@ -289,9 +291,9 @@ export function StorefrontClient({
           </div>
 
           <a
-            href={buildGeneralSupportWhatsAppUrl()}
-            target="_blank"
-            rel="noopener noreferrer"
+            href={chatHref}
+            target={isMobile ? undefined : '_blank'}
+            rel={isMobile ? undefined : 'noopener noreferrer'}
             className="w-full sm:w-auto inline-flex items-center justify-center gap-2 rounded-full bg-[#0D3878] hover:bg-[#0A2558] text-white text-sm sm:text-base font-semibold px-6 py-3 shadow-sm transition-colors"
           >
             <span>Chat Now</span>

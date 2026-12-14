@@ -9,3 +9,6 @@ ALTER TABLE public.products
   ADD COLUMN IF NOT EXISTS brand TEXT NOT NULL DEFAULT '',
   ADD COLUMN IF NOT EXISTS extra_images TEXT[] NOT NULL DEFAULT '{}',
   ADD COLUMN IF NOT EXISTS specifications JSONB NOT NULL DEFAULT '{}'::jsonb;
+
+-- Refresh PostgREST schema cache immediately so API calls see the new columns
+NOTIFY pgrst, 'reload schema';

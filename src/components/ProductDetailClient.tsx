@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import Image from 'next/image';
 import Link from 'next/link';
 import {
@@ -20,12 +20,13 @@ import {
 import { StoreHeader } from '@/components/StoreHeader';
 import { TrustFooter } from '@/components/TrustFooter';
 import { WhatsAppIcon } from '@/components/StoreLogo';
+import { WhatsAppFallbackNote } from '@/components/WhatsAppFallbackNote';
 import { useCart } from '@/context/CartContext';
+import { useWhatsAppLink } from '@/hooks/useWhatsAppLink';
 import { calculateDiscountPercent, formatINR } from '@/lib/format';
 import {
   buildProductShareUrl,
   buildSingleProductWhatsAppMessage,
-  buildWhatsAppUrl,
 } from '@/lib/whatsapp';
 import type { Product } from '@/types/product';
 
@@ -92,11 +93,22 @@ export function ProductDetailClient({
   const [justAdded, setJustAdded] = useState(false);
   const [activeImageIndex, setActiveImageIndex] = useState(0);
   const [lightboxOpen, setLightboxOpen] = useState(false);
-  const [origin, setOrigin] = useState('');
 
-  useEffect(() => {
-    setOrigin(window.location.origin);
-  }, []);
+  const buildMessage = useCallback(
+    (origin: string) =>
+      buildSingleProductWhatsAppMessage(
+        product,
+        quantity,
+        buildProductShareUrl(product.id, origin)
+      ),
+    [product, quantity]
+  );
+
+  const {
+    href: buyNowHref,
+    webFallbackHref,
+    isMobile,
+  } = useWhatsAppLink(buildMessage);
 
   const allImages = useMemo(() => {
     const list = [product.image_url, ...(product.extra_images ?? [])].filter(Boolean);
@@ -106,14 +118,6 @@ export function ProductDetailClient({
   const activeImage = allImages[activeImageIndex] ?? product.image_url;
   const discountPct = calculateDiscountPercent(product.price, product.mrp);
   const detailRows = useMemo(() => buildDetailRows(product), [product]);
-
-  const buyNowUrl = buildWhatsAppUrl(
-    buildSingleProductWhatsAppMessage(
-      product,
-      quantity,
-      buildProductShareUrl(product.id, origin)
-    )
-  );
 
   const handleAddToCart = () => {
     if (!product.in_stock) return;
@@ -269,45 +273,54 @@ export function ProductDetailClient({
             </div>
 
             {/* 5. Desktop Action Buttons (Side by side; sticky bar on mobile below) */}
-            <div className="hidden md:grid md:grid-cols-2 gap-3 pt-1">
-              <button
-                type="button"
-                disabled={!product.in_stock}
-                onClick={handleAddToCart}
-                className={`h-12 w-full inline-flex items-center justify-center gap-2 px-5 rounded-xl font-bold text-sm sm:text-base shadow-sm transition-colors ${
-                  !product.in_stock
-                    ? 'bg-slate-200 text-slate-500 cursor-not-allowed'
-                    : justAdded
-                      ? 'bg-emerald-600 text-white'
-                      : 'bg-[#0D5BC6] hover:bg-[#0A4AA3] text-white'
-                }`}
-              >
-                {justAdded ? (
-                  <>
-                    <Check className="w-5 h-5 shrink-0" />
-                    <span>Added to Cart</span>
-                  </>
-                ) : (
-                  <>
-                    <ShoppingCart className="w-5 h-5 shrink-0" />
-                    <span>{product.in_stock ? 'Add to Cart' : 'Out of Stock'}</span>
-                  </>
-                )}
-              </button>
+            <div className="hidden md:block space-y-2 pt-1">
+              <div className="grid grid-cols-2 gap-3">
+                <button
+                  type="button"
+                  disabled={!product.in_stock}
+                  onClick={handleAddToCart}
+                  className={`h-12 w-full inline-flex items-center justify-center gap-2 px-5 rounded-xl font-bold text-sm sm:text-base shadow-sm transition-colors ${
+                    !product.in_stock
+                      ? 'bg-slate-200 text-slate-500 cursor-not-allowed'
+                      : justAdded
+                        ? 'bg-emerald-600 text-white'
+                        : 'bg-[#0D5BC6] hover:bg-[#0A4AA3] text-white'
+                  }`}
+                >
+                  {justAdded ? (
+                    <>
+                      <Check className="w-5 h-5 shrink-0" />
+                      <span>Added to Cart</span>
+                    </>
+                  ) : (
+                    <>
+                      <ShoppingCart className="w-5 h-5 shrink-0" />
+                      <span>{product.in_stock ? 'Add to Cart' : 'Out of Stock'}</span>
+                    </>
+                  )}
+                </button>
 
-              <a
-                href={buyNowUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className={`h-12 w-full inline-flex items-center justify-center gap-2 px-5 rounded-xl font-bold text-sm sm:text-base shadow-sm transition-colors ${
-                  product.in_stock
-                    ? 'bg-[#25D366] hover:bg-[#1EBE5D] text-white'
-                    : 'bg-slate-100 text-slate-400 pointer-events-none'
-                }`}
-              >
-                <WhatsAppIcon className="w-5 h-5 shrink-0" />
-                <span>Buy Now</span>
-              </a>
+                {product.in_stock ? (
+                  <a
+                    href={buyNowHref}
+                    target={isMobile ? undefined : '_blank'}
+                    rel={isMobile ? undefined : 'noopener noreferrer'}
+                    className="h-12 w-full inline-flex items-center justify-center gap-2 px-5 rounded-xl font-bold text-sm sm:text-base shadow-sm bg-[#25D366] hover:bg-[#1EBE5D] text-white transition-colors"
+                  >
+                    <WhatsAppIcon className="w-5 h-5 shrink-0" />
+                    <span>Buy Now</span>
+                  </a>
+                ) : (
+                  <span className="h-12 w-full inline-flex items-center justify-center gap-2 px-5 rounded-xl font-bold text-sm sm:text-base bg-slate-100 text-slate-400 cursor-not-allowed">
+                    <WhatsAppIcon className="w-5 h-5 shrink-0" />
+                    <span>Buy Now</span>
+                  </span>
+                )}
+              </div>
+
+              {product.in_stock && (
+                <WhatsAppFallbackNote webFallbackHref={webFallbackHref} />
+              )}
             </div>
 
             {/* 6. Quantity Selector */}
@@ -465,45 +478,52 @@ export function ProductDetailClient({
       </main>
 
       {/* 5 (Mobile). Fixed Sticky Bottom Action Bar */}
-      <div className="md:hidden fixed bottom-0 inset-x-0 z-40 bg-white/95 backdrop-blur border-t border-slate-200 px-3.5 py-2.5 grid grid-cols-2 gap-2.5 shadow-[0_-4px_20px_rgba(10,37,88,0.08)]">
-        <button
-          type="button"
-          disabled={!product.in_stock}
-          onClick={handleAddToCart}
-          className={`h-11 w-full inline-flex items-center justify-center gap-1.5 px-3 rounded-xl font-bold text-sm transition-colors ${
-            !product.in_stock
-              ? 'bg-slate-200 text-slate-500 cursor-not-allowed'
-              : justAdded
-                ? 'bg-emerald-600 text-white'
-                : 'bg-[#0D5BC6] active:bg-[#0A4AA3] text-white'
-          }`}
-        >
-          {justAdded ? (
-            <>
-              <Check className="w-4 h-4 shrink-0" />
-              <span>Added</span>
-            </>
-          ) : (
-            <>
-              <ShoppingCart className="w-4 h-4 shrink-0" />
-              <span>{product.in_stock ? 'Add to Cart' : 'Out of Stock'}</span>
-            </>
-          )}
-        </button>
+      <div className="md:hidden fixed bottom-0 inset-x-0 z-40 bg-white/95 backdrop-blur border-t border-slate-200 px-3.5 pt-2.5 pb-2 space-y-1.5 shadow-[0_-4px_20px_rgba(10,37,88,0.08)]">
+        <div className="grid grid-cols-2 gap-2.5">
+          <button
+            type="button"
+            disabled={!product.in_stock}
+            onClick={handleAddToCart}
+            className={`h-11 w-full inline-flex items-center justify-center gap-1.5 px-3 rounded-xl font-bold text-sm transition-colors ${
+              !product.in_stock
+                ? 'bg-slate-200 text-slate-500 cursor-not-allowed'
+                : justAdded
+                  ? 'bg-emerald-600 text-white'
+                  : 'bg-[#0D5BC6] active:bg-[#0A4AA3] text-white'
+            }`}
+          >
+            {justAdded ? (
+              <>
+                <Check className="w-4 h-4 shrink-0" />
+                <span>Added</span>
+              </>
+            ) : (
+              <>
+                <ShoppingCart className="w-4 h-4 shrink-0" />
+                <span>{product.in_stock ? 'Add to Cart' : 'Out of Stock'}</span>
+              </>
+            )}
+          </button>
 
-        <a
-          href={buyNowUrl}
-          target="_blank"
-          rel="noopener noreferrer"
-          className={`h-11 w-full inline-flex items-center justify-center gap-1.5 px-3 rounded-xl font-bold text-sm transition-colors ${
-            product.in_stock
-              ? 'bg-[#25D366] active:bg-[#1EBE5D] text-white'
-              : 'bg-slate-100 text-slate-400 pointer-events-none'
-          }`}
-        >
-          <WhatsAppIcon className="w-4 h-4 shrink-0" />
-          <span>Buy Now</span>
-        </a>
+          {product.in_stock ? (
+            <a
+              href={buyNowHref}
+              className="h-11 w-full inline-flex items-center justify-center gap-1.5 px-3 rounded-xl font-bold text-sm bg-[#25D366] active:bg-[#1EBE5D] text-white transition-colors"
+            >
+              <WhatsAppIcon className="w-4 h-4 shrink-0" />
+              <span>Buy Now</span>
+            </a>
+          ) : (
+            <span className="h-11 w-full inline-flex items-center justify-center gap-1.5 px-3 rounded-xl font-bold text-sm bg-slate-100 text-slate-400 cursor-not-allowed">
+              <WhatsAppIcon className="w-4 h-4 shrink-0" />
+              <span>Buy Now</span>
+            </span>
+          )}
+        </div>
+
+        {product.in_stock && (
+          <WhatsAppFallbackNote webFallbackHref={webFallbackHref} compact />
+        )}
       </div>
 
       {/* Tap-to-Zoom Lightbox Modal */}

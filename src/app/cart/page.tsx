@@ -1,20 +1,32 @@
 'use client';
 
+import { useCallback } from 'react';
 import Image from 'next/image';
 import Link from 'next/link';
 import { ArrowLeft, Minus, Plus, ShoppingBag, Trash2 } from 'lucide-react';
 import { StoreHeader } from '@/components/StoreHeader';
 import { TrustFooter } from '@/components/TrustFooter';
 import { WhatsAppIcon } from '@/components/StoreLogo';
+import { WhatsAppFallbackNote } from '@/components/WhatsAppFallbackNote';
 import { useCart } from '@/context/CartContext';
+import { useWhatsAppLink } from '@/hooks/useWhatsAppLink';
 import { formatINR } from '@/lib/format';
-import { buildCartWhatsAppMessage, buildWhatsAppUrl } from '@/lib/whatsapp';
+import { buildCartWhatsAppMessage } from '@/lib/whatsapp';
 
 export default function CartPage() {
   const { items, isHydrated, totalAmount, totalItems, updateQuantity, removeItem, clearCart } =
     useCart();
 
-  const whatsAppOrderUrl = buildWhatsAppUrl(buildCartWhatsAppMessage(items));
+  const buildOrderMessage = useCallback(
+    () => buildCartWhatsAppMessage(items),
+    [items]
+  );
+
+  const {
+    href: orderHref,
+    webFallbackHref,
+    isMobile,
+  } = useWhatsAppLink(buildOrderMessage);
 
   return (
     <div className="min-h-screen flex flex-col bg-white">
@@ -168,14 +180,16 @@ export default function CartPage() {
               </div>
 
               <a
-                href={whatsAppOrderUrl}
-                target="_blank"
-                rel="noopener noreferrer"
+                href={orderHref}
+                target={isMobile ? undefined : '_blank'}
+                rel={isMobile ? undefined : 'noopener noreferrer'}
                 className="flex items-center justify-center gap-2 w-full py-3.5 px-5 rounded-xl bg-[#25D366] hover:bg-[#1EBE5D] text-white font-bold text-base shadow-sm transition-colors"
               >
                 <WhatsAppIcon className="w-5 h-5" />
                 <span>Order on WhatsApp</span>
               </a>
+
+              <WhatsAppFallbackNote webFallbackHref={webFallbackHref} />
 
               <p className="text-xs text-slate-500 text-center">
                 Clicking above opens WhatsApp with your itemized order ready to send.

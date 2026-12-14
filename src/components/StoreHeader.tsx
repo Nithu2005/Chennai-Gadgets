@@ -6,9 +6,10 @@ import { usePathname, useRouter } from 'next/navigation';
 import { Menu, Search, ShoppingCart, X } from 'lucide-react';
 import { StoreLogo, WhatsAppIcon } from '@/components/StoreLogo';
 import { useCart } from '@/context/CartContext';
+import { useWhatsAppLink } from '@/hooks/useWhatsAppLink';
 import { PRODUCT_CATEGORIES } from '@/types/product';
 import { WHATSAPP_DISPLAY_NUMBER } from '@/lib/constants';
-import { buildGeneralSupportWhatsAppUrl } from '@/lib/whatsapp';
+import { GENERAL_WHATSAPP_MESSAGE } from '@/lib/whatsapp';
 
 interface StoreHeaderProps {
   searchQuery?: string;
@@ -22,6 +23,7 @@ export function StoreHeader({
   onCategorySelect,
 }: StoreHeaderProps) {
   const { totalItems, openDrawer } = useCart();
+  const { href: whatsAppHref, isMobile } = useWhatsAppLink(GENERAL_WHATSAPP_MESSAGE);
   const [searchOpen, setSearchOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [localSearch, setLocalSearch] = useState(searchQuery ?? '');
@@ -215,9 +217,10 @@ export function StoreHeader({
 
             <div className="pt-4 border-t border-slate-100">
               <a
-                href={buildGeneralSupportWhatsAppUrl()}
-                target="_blank"
-                rel="noopener noreferrer"
+                href={whatsAppHref}
+                target={isMobile ? undefined : '_blank'}
+                rel={isMobile ? undefined : 'noopener noreferrer'}
+                onClick={() => setMenuOpen(false)}
                 className="flex items-center justify-center gap-2 w-full py-3 rounded-xl bg-[#25D366] hover:bg-[#1EBE5D] text-white text-sm font-bold shadow-sm transition-colors"
               >
                 <WhatsAppIcon className="w-5 h-5" />

@@ -38,6 +38,9 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="en">
+      <head>
+        <link rel="preconnect" href="https://api.whatsapp.com" />
+      </head>
       <body className="font-sans min-h-screen flex flex-col bg-white text-[#0A2558]">
         <CartProvider>
           {children}
