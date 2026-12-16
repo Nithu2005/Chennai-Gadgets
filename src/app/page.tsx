@@ -1,31 +1,29 @@
 import { StorefrontClient } from '@/components/StorefrontClient';
 import { fetchPublicProducts } from '@/lib/products';
-import { PRODUCT_CATEGORIES } from '@/types/product';
+import {
+  fetchActiveHeroBanners,
+  fetchApprovedReviews,
+  fetchStoreSettings,
+} from '@/lib/store-data';
 
 export const dynamic = 'force-dynamic';
 
-interface HomePageProps {
-  searchParams?: {
-    category?: string;
-    q?: string;
-  };
-}
-
-export default async function HomePage({ searchParams }: HomePageProps) {
-  const { products, error } = await fetchPublicProducts();
-
-  const rawCategory = searchParams?.category ?? 'All';
-  const validCategory = (PRODUCT_CATEGORIES as readonly string[]).includes(rawCategory)
-    ? rawCategory
-    : 'All';
-  const query = typeof searchParams?.q === 'string' ? searchParams.q : '';
+export default async function HomePage() {
+  const [{ products, error }, banners, settings, approvedReviews] =
+    await Promise.all([
+      fetchPublicProducts(),
+      fetchActiveHeroBanners(),
+      fetchStoreSettings(),
+      fetchApprovedReviews(6),
+    ]);
 
   return (
     <StorefrontClient
       initialProducts={products}
+      banners={banners}
+      settings={settings}
+      approvedReviews={approvedReviews}
       initialError={error}
-      initialCategory={validCategory}
-      initialQuery={query}
     />
   );
 }

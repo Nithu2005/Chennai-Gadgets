@@ -3,7 +3,12 @@ import { notFound } from 'next/navigation';
 import { ProductDetailClient } from '@/components/ProductDetailClient';
 import { STORE_NAME } from '@/lib/constants';
 import { formatINR } from '@/lib/format';
-import { fetchPublicProductById, fetchSimilarProducts } from '@/lib/products';
+import {
+  fetchApprovedReviewsForProduct,
+  fetchPublicProductById,
+  fetchSimilarProducts,
+} from '@/lib/products';
+import { fetchStoreSettings } from '@/lib/store-data';
 
 export const dynamic = 'force-dynamic';
 
@@ -16,16 +21,14 @@ export async function generateMetadata({
 }: ProductPageProps): Promise<Metadata> {
   const { product } = await fetchPublicProductById(params.id);
   if (!product) {
-    return {
-      title: 'Product Not Found',
-    };
+    return { title: 'Product Not Found' };
   }
 
   return {
     title: `${product.name} (${formatINR(product.price)})`,
     description:
       product.description ||
-      `Buy ${product.name} for ${formatINR(product.price)} at ${STORE_NAME}. Order easily via WhatsApp.`,
+      `Buy ${product.name} for ${formatINR(product.price)} at ${STORE_NAME}. Extra 25% OFF on prepaid orders.`,
     openGraph: {
       title: `${product.name} - ${formatINR(product.price)} | ${STORE_NAME}`,
       description: product.description,
@@ -62,7 +65,18 @@ export default async function ProductPage({ params }: ProductPageProps) {
     );
   }
 
-  const similarProducts = await fetchSimilarProducts(product.category, product.id);
+  const [similarProducts, reviews, settings] = await Promise.all([
+    fetchSimilarProducts(product.category, product.id),
+    fetchApprovedReviewsForProduct(product.id),
+    fetchStoreSettings(),
+  ]);
 
-  return <ProductDetailClient product={product} similarProducts={similarProducts} />;
+  return (
+    <ProductDetailClient
+      product={product}
+      similarProducts={similarProducts}
+      reviews={reviews}
+      settings={settings}
+    />
+  );
 }

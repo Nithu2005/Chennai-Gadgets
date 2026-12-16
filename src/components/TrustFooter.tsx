@@ -1,39 +1,186 @@
-import { Headphones, ShieldCheck, Truck } from 'lucide-react';
-import { STORE_NAME, STORE_TAGLINE } from '@/lib/constants';
+import Link from 'next/link';
+import {
+  Headphones,
+  Lock,
+  Mail,
+  MapPin,
+  Phone,
+  RotateCcw,
+  ShieldCheck,
+  Truck,
+} from 'lucide-react';
+import { InstagramIcon, StoreLogo, WhatsAppIcon } from '@/components/StoreLogo';
+import { SITE_CONFIG } from '@/lib/siteConfig';
+import type { StoreSettings } from '@/types/store';
 
-/**
- * Full-width dark navy bottom trust bar matching the design template.
- */
-export function TrustFooter() {
+interface TrustFooterProps {
+  settings?: StoreSettings;
+}
+
+export function TrustFooter({ settings }: TrustFooterProps) {
+  const wa = settings?.whatsapp_number || SITE_CONFIG.phoneDisplay;
+  const addr = settings?.shop_address || SITE_CONFIG.address;
+  const email = settings?.support_email || SITE_CONFIG.email;
+  const mapsHref = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(addr)}`;
+
   return (
     <footer className="bg-[#082454] text-white mt-auto">
-      <div className="max-w-6xl mx-auto px-4 sm:px-6 py-4 sm:py-5">
-        <div className="grid grid-cols-3 divide-x divide-white/25 items-center text-center">
-          <div className="flex flex-col sm:flex-row items-center justify-center gap-1.5 sm:gap-2.5 px-2">
-            <ShieldCheck className="w-5 h-5 sm:w-6 sm:h-6 text-white shrink-0" />
-            <span className="text-xs sm:text-sm font-semibold leading-tight">
-              Trusted Store
-            </span>
-          </div>
-
-          <div className="flex flex-col sm:flex-row items-center justify-center gap-1.5 sm:gap-2.5 px-2">
-            <Truck className="w-5 h-5 sm:w-6 sm:h-6 text-white shrink-0" />
-            <span className="text-xs sm:text-sm font-semibold leading-tight">
-              Fast Delivery
-            </span>
-          </div>
-
-          <div className="flex flex-col sm:flex-row items-center justify-center gap-1.5 sm:gap-2.5 px-2">
-            <Headphones className="w-5 h-5 sm:w-6 sm:h-6 text-white shrink-0" />
-            <span className="text-xs sm:text-sm font-semibold leading-tight">
-              Customer Support
-            </span>
+      {/* Why Shop With Us / Trust Strip */}
+      <div className="border-b border-white/15 bg-[#0A2D69]">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 py-4 sm:py-5">
+          <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 sm:gap-4 text-center">
+            <div className="flex flex-col sm:flex-row items-center justify-center gap-1.5 sm:gap-2">
+              <ShieldCheck className="w-5 h-5 text-[#60A5FA] shrink-0" />
+              <span className="text-xs font-semibold">Trusted Store</span>
+            </div>
+            <div className="flex flex-col sm:flex-row items-center justify-center gap-1.5 sm:gap-2">
+              <Truck className="w-5 h-5 text-[#60A5FA] shrink-0" />
+              <span className="text-xs font-semibold">Fast Delivery</span>
+            </div>
+            <div className="flex flex-col sm:flex-row items-center justify-center gap-1.5 sm:gap-2">
+              <RotateCcw className="w-5 h-5 text-[#60A5FA] shrink-0" />
+              <span className="text-xs font-semibold">Easy Returns</span>
+            </div>
+            <div className="flex flex-col sm:flex-row items-center justify-center gap-1.5 sm:gap-2">
+              <Headphones className="w-5 h-5 text-[#60A5FA] shrink-0" />
+              <span className="text-xs font-semibold">Customer Support</span>
+            </div>
+            <div className="col-span-2 sm:col-span-1 flex flex-col sm:flex-row items-center justify-center gap-1.5 sm:gap-2">
+              <Lock className="w-5 h-5 text-[#60A5FA] shrink-0" />
+              <span className="text-xs font-semibold">Secure Payment</span>
+            </div>
           </div>
         </div>
       </div>
 
-      <div className="border-t border-white/10 py-2.5 px-4 text-center text-[11px] text-white/70">
-        © {new Date().getFullYear()} {STORE_NAME} · {STORE_TAGLINE}
+      {/* Main Footer Columns */}
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 py-10 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-8 text-xs sm:text-sm">
+        <div className="space-y-3.5">
+          <div className="inline-block rounded-2xl bg-white px-3.5 py-2.5 shadow-sm">
+            <StoreLogo size="footer" priority={false} />
+          </div>
+          <p className="text-xs text-white/75 leading-relaxed">
+            Quality watches, smart watches, audio gear, mobile accessories, and smart home gadgets across India.
+          </p>
+
+          <div className="space-y-2 pt-1">
+            <p className="text-xs font-extrabold uppercase tracking-wider text-white/90">
+              Contact Us
+            </p>
+            <div className="flex items-start gap-2 text-xs text-white/85">
+              <MapPin className="w-4 h-4 shrink-0 mt-0.5 text-[#60A5FA]" />
+              <a
+                href={mapsHref}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="hover:text-white underline-offset-2 hover:underline leading-relaxed"
+              >
+                {addr}
+              </a>
+            </div>
+            <div className="flex items-center gap-2 text-xs text-white/85">
+              <Phone className="w-4 h-4 shrink-0 text-[#25D366]" />
+              <a
+                href={`tel:+91${wa.replace(/\D/g, '').slice(-10)}`}
+                className="hover:text-white underline-offset-2 hover:underline font-semibold"
+              >
+                {wa}
+              </a>
+            </div>
+            <div className="flex items-center gap-2 text-xs text-white/85">
+              <Mail className="w-4 h-4 shrink-0 text-[#60A5FA]" />
+              <a
+                href={`mailto:${email}`}
+                className="hover:text-white underline-offset-2 hover:underline break-all"
+              >
+                {email}
+              </a>
+            </div>
+          </div>
+        </div>
+
+        <div>
+          <h3 className="text-sm font-extrabold uppercase tracking-wider text-white mb-3">
+            Shop Categories
+          </h3>
+          <ul className="space-y-2 text-xs text-white/80">
+            <li><Link href="/men-watches" className="hover:text-white">Men&apos;s Watches</Link></li>
+            <li><Link href="/women-watches" className="hover:text-white">Women&apos;s Watches</Link></li>
+            <li><Link href="/watches" className="hover:text-white">All Watches</Link></li>
+            <li><Link href="/smart-watches" className="hover:text-white">Smart Watches</Link></li>
+            <li><Link href="/earbuds" className="hover:text-white">Earbuds</Link></li>
+            <li><Link href="/headphones" className="hover:text-white">Headphones</Link></li>
+            <li><Link href="/accessories" className="hover:text-white">Accessories</Link></li>
+            <li><Link href="/home-gadgets" className="hover:text-white">Home Gadgets</Link></li>
+          </ul>
+        </div>
+
+        <div>
+          <h3 className="text-sm font-extrabold uppercase tracking-wider text-white mb-3">
+            Customer Care &amp; Policies
+          </h3>
+          <ul className="space-y-2 text-xs text-white/80">
+            <li><Link href="/track-order" className="hover:text-white">Track Your Order</Link></li>
+            <li><Link href="/about" className="hover:text-white">About Us</Link></li>
+            <li><Link href="/contact" className="hover:text-white">Contact Us</Link></li>
+            <li><Link href="/policies/shipping" className="hover:text-white">Shipping Policy</Link></li>
+            <li><Link href="/policies/returns" className="hover:text-white">Return &amp; Refund Policy</Link></li>
+            <li><Link href="/policies/cancellation" className="hover:text-white">Cancellation Policy</Link></li>
+            <li><Link href="/policies/privacy" className="hover:text-white">Privacy Policy</Link></li>
+            <li><Link href="/policies/terms" className="hover:text-white">Terms &amp; Conditions</Link></li>
+            <li><Link href="/faq" className="hover:text-white">FAQ</Link></li>
+          </ul>
+        </div>
+
+        <div className="space-y-4">
+          <div>
+            <h3 className="text-sm font-extrabold uppercase tracking-wider text-white mb-3">
+              Connect With Us
+            </h3>
+            <div className="flex flex-wrap gap-2.5 text-xs font-bold">
+              <a
+                href={SITE_CONFIG.instagramUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                aria-label="Chennai Gadgets on Instagram"
+                className="min-h-[44px] inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-white/10 hover:bg-white/20 text-white transition-colors"
+              >
+                <InstagramIcon className="w-4 h-4 text-pink-300 shrink-0" />
+                <span>{SITE_CONFIG.instagramHandle}</span>
+              </a>
+              <a
+                href={`https://api.whatsapp.com/send?phone=${SITE_CONFIG.phoneE164}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                aria-label="Chat with Chennai Gadgets on WhatsApp"
+                className="min-h-[44px] inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#25D366]/20 hover:bg-[#25D366]/35 text-white transition-colors"
+              >
+                <WhatsAppIcon className="w-4 h-4 text-[#25D366] shrink-0" />
+                <span>WhatsApp {wa}</span>
+              </a>
+            </div>
+          </div>
+
+          <div>
+            <p className="text-xs font-bold text-white/90 mb-2">Accepted Payments</p>
+            <div className="flex flex-wrap gap-1.5 text-[10px] font-extrabold">
+              {['UPI', 'VISA', 'Mastercard', 'RuPay', 'Razorpay', 'WhatsApp COD'].map(
+                (badge) => (
+                  <span
+                    key={badge}
+                    className="px-2.5 py-1 rounded-md bg-white text-[#0A2558]"
+                  >
+                    {badge}
+                  </span>
+                )
+              )}
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div className="border-t border-white/10 py-3.5 px-4 text-center text-[11px] text-white/75">
+        © {new Date().getFullYear()} {SITE_CONFIG.name} · {SITE_CONFIG.tagline}
       </div>
     </footer>
   );

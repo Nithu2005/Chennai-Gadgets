@@ -1,0 +1,166 @@
+import { unstable_noStore as noStore } from 'next/cache';
+import { DEFAULT_STORE_SETTINGS } from '@/lib/pricing';
+import { SITE_CONFIG } from '@/lib/siteConfig';
+import { createPublicAnonClient } from '@/lib/supabase/server';
+import type { HeroBanner, Review, StoreSettings } from '@/types/store';
+
+export const DEFAULT_HERO_BANNERS: HeroBanner[] = [
+  {
+    id: 'default-slide-1',
+    title: 'Time to Upgrade Your Style — Watches & Mobile Accessories',
+    subtitle: 'Trendy Watches, Mobile Accessories & Quality Products',
+    cta_text: 'Shop Now',
+    cta_href: '/shop',
+    image_url: '/images/banners/banner-1.jpg',
+    bg_gradient: 'artwork',
+    sort_order: 1,
+    is_active: true,
+    created_at: '',
+  },
+  {
+    id: 'default-slide-2',
+    title: 'Trendy Watches for Every Style',
+    subtitle: 'Premium quality watches for Men & Women',
+    cta_text: 'Shop Watches',
+    cta_href: '/watches',
+    image_url: '/images/banners/banner-2.jpg',
+    bg_gradient: 'artwork',
+    sort_order: 2,
+    is_active: true,
+    created_at: '',
+  },
+  {
+    id: 'default-slide-3',
+    title: 'Built For Your Hustle',
+    subtitle: 'Fitness Trackers, Sweatproof Audio & Fast Charging',
+    cta_text: 'Shop Now',
+    cta_href: '/smart-watches',
+    image_url: '/images/banners/banner-3.jpg',
+    bg_gradient: 'artwork',
+    sort_order: 3,
+    is_active: true,
+    created_at: '',
+  },
+  {
+    id: 'default-slide-4',
+    title: 'Gear Up For Every Moment',
+    subtitle: 'Smart Watches, Headphones & Fast Charging Accessories',
+    cta_text: 'Shop Now',
+    cta_href: '/shop',
+    image_url: '/images/banners/banner-4.jpg',
+    bg_gradient: 'artwork',
+    sort_order: 4,
+    is_active: true,
+    created_at: '',
+  },
+];
+
+function sanitizeLegacyAddress(addr: unknown): string {
+  if (typeof addr !== 'string' || !addr.trim()) return SITE_CONFIG.address;
+  if (/Ritchie Street|support@chennaigadgets/i.test(addr)) return SITE_CONFIG.address;
+  return addr.trim();
+}
+
+function sanitizeLegacyEmail(email: unknown): string {
+  if (typeof email !== 'string' || !email.trim()) return SITE_CONFIG.email;
+  if (/support@chennaigadgets\.com/i.test(email)) return SITE_CONFIG.email;
+  return email.trim();
+}
+
+export async function fetchStoreSettings(): Promise<StoreSettings> {
+  noStore();
+  const supabase = createPublicAnonClient();
+  if (!supabase) return DEFAULT_STORE_SETTINGS;
+
+  try {
+    const { data, error } = await supabase
+      .from('store_settings')
+      .select('*')
+      .eq('id', 1)
+      .maybeSingle();
+
+    if (error || !data) return DEFAULT_STORE_SETTINGS;
+
+    return {
+      id: 1,
+      announcements:
+        Array.isArray(data.announcements) && data.announcements.length > 0
+          ? data.announcements
+          : DEFAULT_STORE_SETTINGS.announcements,
+      prepaid_discount_percent:
+        typeof data.prepaid_discount_percent === 'number'
+          ? data.prepaid_discount_percent
+          : DEFAULT_STORE_SETTINGS.prepaid_discount_percent,
+      prepaid_eligible_categories: Array.isArray(data.prepaid_eligible_categories)
+        ? data.prepaid_eligible_categories
+        : DEFAULT_STORE_SETTINGS.prepaid_eligible_categories,
+      prepaid_max_discount:
+        typeof data.prepaid_max_discount === 'number'
+          ? data.prepaid_max_discount
+          : null,
+      shipping_charge:
+        typeof data.shipping_charge === 'number'
+          ? data.shipping_charge
+          : DEFAULT_STORE_SETTINGS.shipping_charge,
+      free_shipping_limit:
+        typeof data.free_shipping_limit === 'number'
+          ? data.free_shipping_limit
+          : DEFAULT_STORE_SETTINGS.free_shipping_limit,
+      whatsapp_number:
+        typeof data.whatsapp_number === 'string' && data.whatsapp_number
+          ? data.whatsapp_number
+          : DEFAULT_STORE_SETTINGS.whatsapp_number,
+      shop_address: sanitizeLegacyAddress(data.shop_address),
+      support_email: sanitizeLegacyEmail(data.support_email),
+      category_images:
+        data.category_images && typeof data.category_images === 'object'
+          ? data.category_images
+          : {},
+      policies:
+        data.policies && typeof data.policies === 'object' ? data.policies : {},
+    };
+  } catch {
+    return DEFAULT_STORE_SETTINGS;
+  }
+}
+
+export async function fetchActiveHeroBanners(): Promise<HeroBanner[]> {
+  noStore();
+  const supabase = createPublicAnonClient();
+  if (!supabase) return DEFAULT_HERO_BANNERS;
+
+  try {
+    const { data, error } = await supabase
+      .from('hero_banners')
+      .select('*')
+      .eq('is_active', true)
+      .order('sort_order', { ascending: true });
+
+    if (error || !data || data.length === 0) {
+      return DEFAULT_HERO_BANNERS;
+    }
+    return data as HeroBanner[];
+  } catch {
+    return DEFAULT_HERO_BANNERS;
+  }
+}
+
+export async function fetchApprovedReviews(limit = 12): Promise<Review[]> {
+  noStore();
+  const supabase = createPublicAnonClient();
+  if (!supabase) return [];
+
+  try {
+    const { data, error } = await supabase
+      .from('reviews')
+      .select('*')
+      .eq('is_approved', true)
+      .order('created_at', { ascending: false })
+      .limit(limit);
+
+    if (error || !data) return [];
+    return data as Review[];
+  } catch {
+    return [];
+  }
+}

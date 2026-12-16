@@ -1,0 +1,133 @@
+import type { ProductCategory } from '@/types/product';
+
+export interface HeroBanner {
+  id: string;
+  title: string;
+  subtitle: string;
+  cta_text: string;
+  cta_href: string;
+  image_url: string;
+  bg_gradient: string;
+  sort_order: number;
+  is_active: boolean;
+  created_at: string;
+}
+
+export interface Review {
+  id: string;
+  product_id: string;
+  product_name?: string;
+  customer_name: string;
+  rating: number;
+  comment: string;
+  photo_url: string;
+  is_approved: boolean;
+  created_at: string;
+}
+
+export interface Coupon {
+  id: string;
+  code: string;
+  discount_type: 'percent' | 'flat';
+  discount_value: number;
+  min_order: number;
+  max_discount: number | null;
+  is_active: boolean;
+  expires_at: string | null;
+  created_at: string;
+}
+
+export interface ServiceablePincode {
+  pincode: string;
+  city: string;
+  state: string;
+  delivery_days: number;
+  cod_available: boolean;
+  is_active: boolean;
+}
+
+export interface StorePolicies {
+  about?: string;
+  contact?: string;
+  shipping?: string;
+  returns?: string;
+  cancellation?: string;
+  privacy?: string;
+  terms?: string;
+  faq?: string;
+}
+
+export interface StoreSettings {
+  id: number;
+  announcements: string[];
+  prepaid_discount_percent: number;
+  prepaid_eligible_categories: ProductCategory[];
+  prepaid_max_discount: number | null;
+  shipping_charge: number;
+  free_shipping_limit: number;
+  whatsapp_number: string;
+  shop_address: string;
+  support_email: string;
+  category_images: Partial<Record<ProductCategory, string>>;
+  policies: StorePolicies;
+}
+
+export interface CustomerRecord {
+  id: string;
+  user_id: string | null;
+  name: string;
+  phone: string;
+  email: string;
+  city: string;
+  state: string;
+  address: string;
+  pincode: string;
+  marketing_consent: boolean;
+  consent_timestamp: string | null;
+  source: string;
+  total_orders: number;
+  total_spent: number;
+  last_order_at: string | null;
+  created_at: string;
+}
+
+export type OrderStatus = 'Placed' | 'Packed' | 'Shipped' | 'Delivered' | 'Cancelled';
+export type PaymentMethod = 'prepaid' | 'whatsapp_cod';
+export type PaymentStatus = 'pending' | 'paid' | 'failed' | 'cod';
+
+export interface OrderItemSnapshot {
+  product_id: string;
+  name: string;
+  price: number;
+  quantity: number;
+  image_url: string;
+  category: string;
+}
+
+export interface OrderRecord {
+  id: string;
+  order_number: string;
+  customer_id: string | null;
+  user_id: string | null;
+  customer_name: string;
+  customer_phone: string;
+  customer_email: string;
+  shipping_address: string;
+  pincode: string;
+  city: string;
+  state: string;
+  items: OrderItemSnapshot[];
+  subtotal: number;
+  coupon_code: string;
+  coupon_discount: number;
+  prepaid_discount: number;
+  shipping_charge: number;
+  total_amount: number;
+  payment_method: PaymentMethod;
+  payment_status: PaymentStatus;
+  order_status: OrderStatus;
+  razorpay_order_id: string;
+  razorpay_payment_id: string;
+  marketing_consent: boolean;
+  created_at: string;
+}

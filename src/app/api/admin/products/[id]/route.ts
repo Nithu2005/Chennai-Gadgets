@@ -1,5 +1,8 @@
 import { NextResponse } from 'next/server';
 import { requireOwnerSession } from '@/lib/auth/owner';
+import { revalidateStorefrontPages } from '@/lib/revalidate-store';
+import { saveProductRowWithFallback } from '@/lib/supabase/product-write';
+import { deleteUnusedProductImages } from '@/lib/supabase/storage';
 import { normalizeProductRow, validateProductPayload } from '@/lib/validation/product';
 
 const UUID_REGEX =
@@ -50,6 +53,7 @@ export async function PATCH(
       return NextResponse.json({ error: 'Product not found.' }, { status: 404 });
     }
 
+    revalidateStorefrontPages([id]);
     return NextResponse.json({
       product: normalizeProductRow(data as Record<string, unknown>),
     });
@@ -60,46 +64,21 @@ export async function PATCH(
     return NextResponse.json({ error: parsed.error }, { status: 400 });
   }
 
-  let { data, error } = await auth.supabase
+  const { data: existingRow } = await auth.supabase
     .from('products')
-    .update(parsed.data)
-    .eq('id', id)
     .select('*')
+    .eq('id', id)
     .maybeSingle();
 
-  if (error && /schema cache|column/i.test(error.message || '')) {
-    const hasV2Data =
-      parsed.data.mrp !== null ||
-      Boolean(parsed.data.brand) ||
-      parsed.data.extra_images.length > 0 ||
-      Object.keys(parsed.data.specifications).length > 0;
+  const previousImages = existingRow
+    ? normalizeProductRow(existingRow as Record<string, unknown>).images
+    : [];
 
-    if (!hasV2Data) {
-      const fallback = await auth.supabase
-        .from('products')
-        .update({
-          name: parsed.data.name,
-          price: parsed.data.price,
-          category: parsed.data.category,
-          description: parsed.data.description,
-          image_url: parsed.data.image_url,
-          in_stock: parsed.data.in_stock,
-        })
-        .eq('id', id)
-        .select('*')
-        .maybeSingle();
-      data = fallback.data;
-      error = fallback.error;
-    } else {
-      return NextResponse.json(
-        {
-          error:
-            'Please run supabase/migration_v2.sql in Supabase SQL Editor to enable MRP, Brand, Extra Images, and Specifications.',
-        },
-        { status: 400 }
-      );
-    }
-  }
+  const { data, error } = await saveProductRowWithFallback(
+    auth.supabase,
+    parsed.data,
+    id
+  );
 
   if (error) {
     return NextResponse.json(
@@ -112,6 +91,13 @@ export async function PATCH(
     return NextResponse.json({ error: 'Product not found.' }, { status: 404 });
   }
 
+  const nextImageSet = new Set(parsed.data.images);
+  const removedImages = previousImages.filter((url) => !nextImageSet.has(url));
+  if (removedImages.length > 0) {
+    await deleteUnusedProductImages(auth.supabase, removedImages);
+  }
+
+  revalidateStorefrontPages([id]);
   return NextResponse.json({
     product: normalizeProductRow(data as Record<string, unknown>),
   });
@@ -133,7 +119,7 @@ export async function DELETE(
     .from('products')
     .delete()
     .eq('id', id)
-    .select('id')
+    .select('*')
     .maybeSingle();
 
   if (error) {
@@ -147,5 +133,13 @@ export async function DELETE(
     return NextResponse.json({ error: 'Product not found.' }, { status: 404 });
   }
 
+  const deletedProductImages = normalizeProductRow(
+    data as Record<string, unknown>
+  ).images;
+  if (deletedProductImages.length > 0) {
+    await deleteUnusedProductImages(auth.supabase, deletedProductImages);
+  }
+
+  revalidateStorefrontPages([id]);
   return NextResponse.json({ deletedId: data.id });
 }

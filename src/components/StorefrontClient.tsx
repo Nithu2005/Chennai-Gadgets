@@ -1,262 +1,350 @@
 'use client';
 
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import Image from 'next/image';
-import { AlertCircle, ArrowRight, PackageOpen, RefreshCw, Search, X } from 'lucide-react';
+import Link from 'next/link';
+import {
+  AlertCircle,
+  ArrowRight,
+  ChevronLeft,
+  ChevronRight,
+  Headphones,
+  Lock,
+  RefreshCw,
+  RotateCcw,
+  ShieldCheck,
+  Star,
+  Tag,
+  Truck,
+} from 'lucide-react';
 import { StoreHeader } from '@/components/StoreHeader';
-import { TrustFooter } from '@/components/TrustFooter';
-import { CategoryIcon } from '@/components/CategoryIcons';
+import { HeroCarousel } from '@/components/HeroCarousel';
+import { NewArrivalsCarousel } from '@/components/NewArrivalsCarousel';
+import { CategoryVisual } from '@/components/CategoryIcons';
 import { ProductCard } from '@/components/ProductCard';
+import { CountdownTimer } from '@/components/CountdownTimer';
+import { NewsletterSignup } from '@/components/NewsletterSignup';
+import { TrustFooter } from '@/components/TrustFooter';
 import { WhatsAppIcon } from '@/components/StoreLogo';
 import { useWhatsAppLink } from '@/hooks/useWhatsAppLink';
-import { WHATSAPP_DISPLAY_NUMBER } from '@/lib/constants';
+import { calculateDiscountPercent, formatINR } from '@/lib/format';
+import { getNewArrivalsList } from '@/lib/new-arrivals';
+import { getProductCanonicalPath } from '@/lib/validation/product';
 import { GENERAL_WHATSAPP_MESSAGE } from '@/lib/whatsapp';
-import { PRODUCT_CATEGORIES, type Product } from '@/types/product';
+import { PRODUCT_CATEGORIES, type Product, type ProductCategory } from '@/types/product';
+import type { HeroBanner, Review, StoreSettings } from '@/types/store';
 
 interface StorefrontClientProps {
   initialProducts: Product[];
+  banners: HeroBanner[];
+  settings: StoreSettings;
+  approvedReviews: Review[];
   initialError: string | null;
-  initialCategory?: string;
-  initialQuery?: string;
 }
+
+const HOME_CATEGORY_TILES: Array<{
+  category: ProductCategory;
+  href: string;
+}> = [
+  { category: "Men's Watches", href: '/men-watches' },
+  { category: "Women's Watches", href: '/women-watches' },
+  { category: 'Smart Watches', href: '/smart-watches' },
+  { category: 'Earbuds', href: '/earbuds' },
+  { category: 'Headphones', href: '/headphones' },
+  { category: 'Accessories', href: '/accessories' },
+  { category: 'Home Gadgets', href: '/home-gadgets' },
+];
 
 export function StorefrontClient({
   initialProducts,
+  banners,
+  settings,
+  approvedReviews,
   initialError,
-  initialCategory = 'All',
-  initialQuery = '',
 }: StorefrontClientProps) {
-  const [selectedCategory, setSelectedCategory] = useState<string>(initialCategory);
-  const [searchQuery, setSearchQuery] = useState<string>(initialQuery);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [activeGridCategory, setActiveGridCategory] = useState<string>('All');
+  const bestSellerRef = useRef<HTMLDivElement>(null);
   const { href: chatHref, isMobile } = useWhatsAppLink(GENERAL_WHATSAPP_MESSAGE);
 
-  const filteredProducts = useMemo(() => {
-    const normalizedQuery = searchQuery.trim().toLowerCase();
-    return initialProducts.filter((product) => {
-      const matchesCategory =
-        selectedCategory === 'All' || product.category === selectedCategory;
-      const matchesQuery =
-        !normalizedQuery ||
-        product.name.toLowerCase().includes(normalizedQuery) ||
-        product.description.toLowerCase().includes(normalizedQuery) ||
-        product.category.toLowerCase().includes(normalizedQuery);
-      return matchesCategory && matchesQuery;
+  const newArrivals = useMemo(
+    () => getNewArrivalsList(initialProducts, 12),
+    [initialProducts]
+  );
+
+  const bestSellers = useMemo(() => {
+    const tagged = initialProducts.filter((p) => p.tags.includes('Best Seller'));
+    return (tagged.length > 0 ? tagged : initialProducts).slice(0, 8);
+  }, [initialProducts]);
+
+  const specialOffers = useMemo(() => {
+    const tagged = initialProducts.filter(
+      (p) =>
+        p.tags.includes('Special Offer') ||
+        (p.mrp !== null && p.mrp > p.price)
+    );
+    return (tagged.length > 0 ? tagged : initialProducts.slice(0, 4)).slice(0, 6);
+  }, [initialProducts]);
+
+  const allProductsGrid = useMemo(() => {
+    if (activeGridCategory === 'All') return initialProducts;
+    return initialProducts.filter((p) => p.category === activeGridCategory);
+  }, [initialProducts, activeGridCategory]);
+
+  const scrollBestSellers = (dir: 'left' | 'right') => {
+    if (!bestSellerRef.current) return;
+    bestSellerRef.current.scrollBy({
+      left: dir === 'left' ? -300 : 300,
+      behavior: 'smooth',
     });
-  }, [initialProducts, selectedCategory, searchQuery]);
-
-  const handleCategoryClick = (category: string) => {
-    setSelectedCategory((prev) => (prev === category ? 'All' : category));
-  };
-
-  const resetFilters = () => {
-    setSelectedCategory('All');
-    setSearchQuery('');
   };
 
   return (
     <div className="min-h-screen flex flex-col bg-white">
+      {/* 1. Announcement Bar & Header */}
       <StoreHeader
+        products={initialProducts}
+        announcements={settings.announcements}
         searchQuery={searchQuery}
         onSearchChange={setSearchQuery}
-        onCategorySelect={(cat) => setSelectedCategory(cat)}
       />
 
-      <main className="flex-1 w-full max-w-6xl mx-auto px-4 sm:px-6 py-4 sm:py-6 space-y-6 sm:space-y-8">
-        {/* Hero Banner */}
-        <section
-          aria-label="Featured Gadget Collection"
-          className="relative overflow-hidden rounded-2xl bg-gradient-to-br from-[#EAF3FF] via-[#DCEBFF] to-[#C8DFFF] p-5 sm:p-8 lg:p-10 shadow-xs"
-        >
-          {/* Decorative background soft arc */}
-          <div
-            className="pointer-events-none absolute -right-16 -top-16 w-72 h-72 rounded-full bg-white/35 blur-2xl"
-            aria-hidden="true"
-          />
+      <main className="flex-1 w-full max-w-7xl mx-auto px-4 sm:px-6 py-4 sm:py-6 space-y-10 sm:space-y-12">
+        {/* 2. Hero Banner */}
+        <HeroCarousel banners={banners} />
 
-          <div className="relative grid grid-cols-1 md:grid-cols-12 gap-5 items-center">
-            <div className="md:col-span-6 space-y-3 sm:space-y-4 z-10">
-              <h1 className="text-3xl sm:text-4xl lg:text-5xl font-extrabold text-[#0A2558] tracking-tight leading-[1.08]">
-                Smart Living
-                <br />
-                <span className="text-[#0D5BC6]">Starts Here</span>
-              </h1>
-              <p className="text-sm sm:text-base font-semibold text-[#0A2558]/85">
-                Best Gadgets. Best Prices.
-              </p>
-              <div className="pt-1">
-                <a
-                  href="#products"
-                  className="inline-flex items-center gap-2 rounded-full bg-[#0D3878] hover:bg-[#0A2558] text-white text-sm sm:text-base font-semibold px-6 py-2.5 sm:py-3 shadow-sm transition-colors"
+        {initialError ? (
+          <div className="rounded-2xl border border-red-100 bg-red-50/70 p-8 text-center">
+            <AlertCircle className="w-10 h-10 text-red-500 mx-auto mb-3" />
+            <p className="text-base font-bold text-[#0A2558]">{initialError}</p>
+            <button
+              type="button"
+              onClick={() => window.location.reload()}
+              className="mt-4 inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[#0D5BC6] text-white text-sm font-semibold"
+            >
+              <RefreshCw className="w-4 h-4" />
+              <span>Try Again</span>
+            </button>
+          </div>
+        ) : (
+          <>
+            {/* 3. NEW ARRIVALS (Directly above Shop by Category) */}
+            <NewArrivalsCarousel products={newArrivals} />
+
+            {/* 4. Shop by Category (Visual tiles, 72px+ tap targets, horizontal snap on mobile) */}
+            <section aria-label="Shop by Category" className="space-y-4">
+              <div className="flex items-center justify-between">
+                <h2 className="text-lg sm:text-2xl font-extrabold text-[#0A2558]">
+                  Shop by Category
+                </h2>
+                <Link
+                  href="/watches"
+                  className="text-xs sm:text-sm font-bold text-[#0D5BC6] hover:underline"
                 >
-                  <span>Shop Now</span>
-                  <ArrowRight className="w-4 h-4" />
-                </a>
+                  All Watches →
+                </Link>
               </div>
-            </div>
 
-            <div className="md:col-span-6 relative">
-              {/* 3 Blue Accent Rays matching template */}
-              <svg
-                viewBox="0 0 40 40"
-                className="hidden sm:block w-8 h-8 text-[#0D5BC6] absolute -top-2 right-1 z-10"
-                fill="none"
-                aria-hidden="true"
-              >
-                <path d="M8 14L20 6" stroke="currentColor" strokeWidth="3" strokeLinecap="round" />
-                <path d="M12 22L28 18" stroke="currentColor" strokeWidth="3" strokeLinecap="round" />
-                <path d="M10 30L24 32" stroke="currentColor" strokeWidth="3" strokeLinecap="round" />
-              </svg>
-
-              <div className="relative aspect-[16/10] w-full overflow-hidden rounded-xl bg-[#DCEBFF]">
-                <Image
-                  src="/images/hero-gadgets.jpg"
-                  alt="Smart Watch, Wireless Earbuds, and Bluetooth Headphones"
-                  fill
-                  priority
-                  sizes="(max-width: 768px) 100vw, 50vw"
-                  className="object-cover"
-                />
-              </div>
-            </div>
-          </div>
-        </section>
-
-        {/* Category Tiles Row */}
-        <section aria-label="Browse by Category">
-          <div className="grid grid-cols-3 sm:grid-cols-6 gap-2.5 sm:gap-3.5">
-            {PRODUCT_CATEGORIES.map((category) => {
-              const isActive = selectedCategory === category;
-              return (
-                <button
-                  key={category}
-                  type="button"
-                  onClick={() => handleCategoryClick(category)}
-                  aria-pressed={isActive}
-                  className={`flex flex-col items-center justify-center gap-2 rounded-2xl px-2 py-3.5 sm:py-4 text-center transition-all ${
-                    isActive
-                      ? 'bg-[#DCEBFF] ring-2 ring-[#0D5BC6] text-[#0D5BC6] shadow-xs'
-                      : 'bg-[#EEF4FF] hover:bg-[#E1ECFF] text-[#0A2558]'
-                  }`}
-                >
-                  <CategoryIcon category={category} className="w-8 h-8 sm:w-9 sm:h-9" />
-                  <span className="text-xs sm:text-[13px] font-bold leading-tight">
-                    {category}
-                  </span>
-                </button>
-              );
-            })}
-          </div>
-        </section>
-
-        {/* Our Products Section */}
-        <section id="products" aria-label="Our Products" className="scroll-mt-24 space-y-5">
-          {/* Section Title with Side Dividers */}
-          <div className="flex items-center gap-4">
-            <div className="h-px flex-1 bg-slate-200" />
-            <h2 className="text-xl sm:text-2xl font-extrabold text-[#0A2558] tracking-tight">
-              Our Products
-            </h2>
-            <div className="h-px flex-1 bg-slate-200" />
-          </div>
-
-          {/* Search and Active Filter Controls */}
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div className="relative w-full sm:max-w-xs">
-              <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-              <input
-                type="search"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Search products by name..."
-                aria-label="Search products by name"
-                className="w-full pl-9 pr-8 py-2 rounded-xl border border-slate-200 bg-[#F9FBFF] text-sm text-[#0A2558] placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#0D5BC6]"
-              />
-              {searchQuery && (
-                <button
-                  type="button"
-                  onClick={() => setSearchQuery('')}
-                  aria-label="Clear search"
-                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              )}
-            </div>
-
-            <div className="flex items-center gap-2 flex-wrap">
-              <button
-                type="button"
-                onClick={() => setSelectedCategory('All')}
-                className={`px-3 py-1.5 rounded-full text-xs font-semibold transition-colors ${
-                  selectedCategory === 'All'
-                    ? 'bg-[#0A2558] text-white'
-                    : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-                }`}
-              >
-                All ({initialProducts.length})
-              </button>
-              {selectedCategory !== 'All' && (
-                <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold bg-[#DCEBFF] text-[#0D5BC6]">
-                  {selectedCategory}
-                  <button
-                    type="button"
-                    onClick={() => setSelectedCategory('All')}
-                    aria-label="Clear category filter"
+              <div className="flex gap-3 overflow-x-auto snap-x snap-mandatory pb-2 lg:grid lg:grid-cols-7 lg:gap-3.5 lg:overflow-visible">
+                {HOME_CATEGORY_TILES.map((tile) => (
+                  <Link
+                    key={tile.href}
+                    href={tile.href}
+                    className="group snap-start shrink-0 min-w-[106px] min-h-[118px] lg:min-w-0 flex flex-col items-center justify-center gap-2 rounded-2xl bg-[#EEF4FF] hover:bg-[#DCEBFF] active:scale-95 text-[#0A2558] hover:text-[#0D5BC6] px-2.5 py-3 text-center transition-all border border-transparent hover:border-[#0D5BC6]/30"
                   >
-                    <X className="w-3.5 h-3.5" />
-                  </button>
-                </span>
-              )}
-            </div>
-          </div>
+                    <CategoryVisual
+                      category={tile.category}
+                      customImageUrl={settings.category_images?.[tile.category]}
+                      className="w-16 h-16 sm:w-[72px] sm:h-[72px]"
+                    />
+                    <span className="text-xs font-bold leading-tight">
+                      {tile.category}
+                    </span>
+                  </Link>
+                ))}
+              </div>
+            </section>
 
-          {/* Error State */}
-          {initialError ? (
-            <div className="rounded-2xl border border-red-100 bg-red-50/70 p-8 text-center">
-              <AlertCircle className="w-10 h-10 text-red-500 mx-auto mb-3" />
-              <p className="text-base font-bold text-[#0A2558]">{initialError}</p>
-              <button
-                type="button"
-                onClick={() => window.location.reload()}
-                className="mt-4 inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[#0D5BC6] text-white text-sm font-semibold hover:bg-[#0A4AA3]"
-              >
-                <RefreshCw className="w-4 h-4" />
-                <span>Try Again</span>
-              </button>
-            </div>
-          ) : filteredProducts.length === 0 ? (
-            /* Empty State */
-            <div className="rounded-2xl border border-slate-100 bg-[#F7FAFF] p-10 text-center">
-              <PackageOpen className="w-12 h-12 text-[#0D5BC6]/60 mx-auto mb-3" />
-              <p className="text-base font-bold text-[#0A2558]">
-                {initialProducts.length === 0
-                  ? 'No products available yet'
-                  : 'No matching gadgets found'}
-              </p>
-              <p className="text-sm text-slate-500 mt-1">
-                {initialProducts.length === 0
-                  ? 'New gadgets are being stocked. Please check back shortly or message us on WhatsApp.'
-                  : 'Try another search term or browse all categories.'}
-              </p>
-              {(selectedCategory !== 'All' || searchQuery) && (
-                <button
-                  type="button"
-                  onClick={resetFilters}
-                  className="mt-4 px-5 py-2 rounded-xl bg-[#0D5BC6] text-white text-sm font-semibold hover:bg-[#0A4AA3]"
+            {/* 5. Best Sellers */}
+            {bestSellers.length > 0 && (
+              <section aria-label="Best Sellers" className="space-y-4">
+                <div className="flex items-center justify-between">
+                  <div>
+                    <h2 className="text-lg sm:text-2xl font-extrabold text-[#0A2558]">
+                      Best Sellers
+                    </h2>
+                    <p className="text-xs sm:text-sm text-slate-500">
+                      Customer-favorite watches &amp; everyday tech
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => scrollBestSellers('left')}
+                      aria-label="Scroll best sellers left"
+                      className="hidden sm:flex w-9 h-9 rounded-full border border-slate-200 items-center justify-center hover:bg-[#EEF4FF]"
+                    >
+                      <ChevronLeft className="w-4 h-4" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => scrollBestSellers('right')}
+                      aria-label="Scroll best sellers right"
+                      className="hidden sm:flex w-9 h-9 rounded-full border border-slate-200 items-center justify-center hover:bg-[#EEF4FF]"
+                    >
+                      <ChevronRight className="w-4 h-4" />
+                    </button>
+                    <Link
+                      href="/shop?sort=popularity"
+                      className="text-xs sm:text-sm font-bold text-[#0D5BC6] hover:underline ml-1"
+                    >
+                      View All
+                    </Link>
+                  </div>
+                </div>
+
+                <div
+                  ref={bestSellerRef}
+                  className="flex gap-3.5 sm:gap-5 overflow-x-auto pb-2 snap-x snap-mandatory"
                 >
-                  Show All Products
-                </button>
-              )}
-            </div>
-          ) : (
-            /* Product Grid */
-            <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3.5 sm:gap-5">
-              {filteredProducts.map((product) => (
-                <ProductCard key={product.id} product={product} />
-              ))}
-            </div>
-          )}
-        </section>
+                  {bestSellers.map((product) => (
+                    <div
+                      key={product.id}
+                      className="snap-start shrink-0 w-[62vw] sm:w-60 lg:w-64"
+                    >
+                      <ProductCard product={product} />
+                    </div>
+                  ))}
+                </div>
+              </section>
+            )}
+
+            {/* 6. Special Offers */}
+            {specialOffers.length > 0 && (
+              <section
+                aria-label="Special Offers"
+                className="rounded-2xl bg-[#F7FAFF] border border-[#DCEBFF] p-4 sm:p-6 space-y-4"
+              >
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                  <div className="flex items-center gap-2.5">
+                    <span className="w-9 h-9 rounded-xl bg-[#0D5BC6] text-white flex items-center justify-center">
+                      <Tag className="w-5 h-5" />
+                    </span>
+                    <div>
+                      <h2 className="text-lg sm:text-2xl font-extrabold text-[#0A2558]">
+                        Special Offers
+                      </h2>
+                      <p className="text-xs sm:text-sm text-slate-500">
+                        Extra {settings.prepaid_discount_percent}% OFF on prepaid UPI &amp; card orders
+                      </p>
+                    </div>
+                  </div>
+                  <Link
+                    href="/shop?sort=discount"
+                    className="text-xs sm:text-sm font-bold text-[#0D5BC6] hover:underline"
+                  >
+                    See All Deals →
+                  </Link>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                  {specialOffers.map((deal) => {
+                    const pct =
+                      calculateDiscountPercent(deal.price, deal.mrp) ??
+                      settings.prepaid_discount_percent;
+                    return (
+                      <Link
+                        key={deal.id}
+                        href={getProductCanonicalPath(deal)}
+                        className="flex gap-3.5 rounded-2xl border border-slate-100 bg-white p-3.5 shadow-xs hover:shadow-md transition-all"
+                      >
+                        <div className="relative w-24 h-24 rounded-xl border border-slate-100 bg-white shrink-0 p-1.5">
+                          <Image
+                            src={deal.image_url}
+                            alt={deal.name}
+                            fill
+                            quality={85}
+                            loading="lazy"
+                            sizes="96px"
+                            className="object-contain p-1"
+                          />
+                        </div>
+                        <div className="min-w-0 flex-1 flex flex-col justify-between">
+                          <div>
+                            <div className="flex items-center gap-1.5 flex-wrap mb-1">
+                              <span className="px-2 py-0.5 rounded-full bg-emerald-600 text-white text-[10px] font-bold">
+                                {pct}% OFF
+                              </span>
+                              {deal.offer_ends_at && (
+                                <CountdownTimer targetIso={deal.offer_ends_at} />
+                              )}
+                            </div>
+                            <p className="text-xs sm:text-sm font-bold text-[#0A2558] line-clamp-2">
+                              {deal.name}
+                            </p>
+                          </div>
+                          <div className="flex items-baseline gap-2 mt-1">
+                            <span className="text-base font-extrabold text-[#0D5BC6]">
+                              {formatINR(deal.price)}
+                            </span>
+                            {deal.mrp && deal.mrp > deal.price && (
+                              <span className="text-xs text-slate-400 line-through">
+                                {formatINR(deal.mrp)}
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                      </Link>
+                    );
+                  })}
+                </div>
+              </section>
+            )}
+
+            {/* 7. All Products Grid */}
+            <section id="products" aria-label="All Products" className="space-y-4">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div>
+                  <h2 className="text-lg sm:text-2xl font-extrabold text-[#0A2558]">
+                    Our Products
+                  </h2>
+                  <p className="text-xs sm:text-sm text-slate-500">
+                    Browse all categories or tap a filter pill
+                  </p>
+                </div>
+                <Link
+                  href="/shop"
+                  className="text-xs sm:text-sm font-bold text-[#0D5BC6] hover:underline"
+                >
+                  Open Full Catalog &amp; Filters →
+                </Link>
+              </div>
+
+              <div className="flex items-center gap-2 overflow-x-auto pb-1">
+                {['All', ...PRODUCT_CATEGORIES].map((cat) => (
+                  <button
+                    key={cat}
+                    type="button"
+                    onClick={() => setActiveGridCategory(cat)}
+                    className={`px-3.5 py-1.5 rounded-full text-xs font-bold whitespace-nowrap transition-colors ${
+                      activeGridCategory === cat
+                        ? 'bg-[#0D5BC6] text-white'
+                        : 'bg-[#EEF4FF] text-[#0A2558] hover:bg-[#DCEBFF]'
+                    }`}
+                  >
+                    {cat}
+                  </button>
+                ))}
+              </div>
+
+              <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3.5 sm:gap-5">
+                {allProductsGrid.map((product) => (
+                  <ProductCard key={product.id} product={product} />
+                ))}
+              </div>
+            </section>
+          </>
+        )}
 
         {/* Order on WhatsApp Banner */}
         <section
@@ -264,28 +352,15 @@ export function StorefrontClient({
           className="rounded-2xl bg-gradient-to-r from-[#DCEBFF] via-[#EAF3FF] to-[#DCEBFF] px-4 py-5 sm:px-8 sm:py-6 flex flex-col sm:flex-row items-center justify-between gap-4"
         >
           <div className="flex items-center gap-3 sm:gap-4">
-            {/* 3 Blue Accent Rays matching template */}
-            <svg
-              viewBox="0 0 28 36"
-              className="hidden sm:block w-6 h-8 text-[#0D5BC6] shrink-0"
-              fill="none"
-              aria-hidden="true"
-            >
-              <path d="M6 10L18 14" stroke="currentColor" strokeWidth="2.8" strokeLinecap="round" />
-              <path d="M4 18L18 18" stroke="currentColor" strokeWidth="2.8" strokeLinecap="round" />
-              <path d="M6 26L18 22" stroke="currentColor" strokeWidth="2.8" strokeLinecap="round" />
-            </svg>
-
             <div className="w-12 h-12 sm:w-14 sm:h-14 rounded-full bg-[#25D366] text-white flex items-center justify-center shrink-0 shadow-sm">
               <WhatsAppIcon className="w-7 h-7 sm:w-8 sm:h-8" />
             </div>
-
             <div>
               <p className="text-sm sm:text-base font-bold text-[#0A2558]">
-                Order on WhatsApp
+                Need Help? Order Directly on WhatsApp
               </p>
               <p className="text-2xl sm:text-3xl font-extrabold tracking-tight text-[#0A2558] leading-none mt-0.5">
-                {WHATSAPP_DISPLAY_NUMBER}
+                {settings.whatsapp_number}
               </p>
             </div>
           </div>
@@ -300,9 +375,89 @@ export function StorefrontClient({
             <ArrowRight className="w-4 h-4" />
           </a>
         </section>
+
+        {/* 8. Why Shop With Us? */}
+        <section aria-label="Why Shop With Us" className="space-y-4">
+          <h2 className="text-lg sm:text-2xl font-extrabold text-[#0A2558] text-center">
+            Why Shop With Us?
+          </h2>
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3 sm:gap-4">
+            {[
+              { icon: ShieldCheck, title: 'Trusted Store', desc: 'Quality checked gadgets' },
+              { icon: Truck, title: 'Fast Delivery', desc: '2–5 days across India' },
+              { icon: RotateCcw, title: 'Easy Returns', desc: '7-day replacement guarantee' },
+              { icon: Headphones, title: 'Customer Support', desc: 'Direct WhatsApp assistance' },
+              { icon: Lock, title: 'Secure Payment', desc: 'Razorpay UPI & cards (25% off)' },
+            ].map((item) => (
+              <div
+                key={item.title}
+                className="rounded-2xl border border-slate-100 bg-[#F9FBFF] p-4 text-center space-y-2"
+              >
+                <div className="w-10 h-10 rounded-full bg-[#DCEBFF] text-[#0D5BC6] flex items-center justify-center mx-auto">
+                  <item.icon className="w-5 h-5" />
+                </div>
+                <p className="text-xs sm:text-sm font-extrabold text-[#0A2558]">
+                  {item.title}
+                </p>
+                <p className="text-[11px] text-slate-500">{item.desc}</p>
+              </div>
+            ))}
+          </div>
+        </section>
+
+        {/* 9. Customer Reviews (Hidden if 0 approved) */}
+        {approvedReviews.length > 0 && (
+          <section aria-label="Customer Reviews" className="space-y-4">
+            <div className="text-center space-y-1">
+              <h2 className="text-lg sm:text-2xl font-extrabold text-[#0A2558]">
+                Verified Customer Reviews
+              </h2>
+              <p className="text-xs sm:text-sm text-slate-500">
+                Real feedback from Chennai Gadgets shoppers
+              </p>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+              {approvedReviews.slice(0, 6).map((rev) => (
+                <article
+                  key={rev.id}
+                  className="rounded-2xl border border-slate-100 bg-white p-4 shadow-xs space-y-2.5"
+                >
+                  <div className="flex items-center justify-between">
+                    <p className="text-sm font-bold text-[#0A2558]">
+                      {rev.customer_name}
+                    </p>
+                    <div className="flex items-center gap-0.5 text-amber-400">
+                      {Array.from({ length: rev.rating }).map((_, idx) => (
+                        <Star key={idx} className="w-4 h-4 fill-amber-400" />
+                      ))}
+                    </div>
+                  </div>
+                  <p className="text-xs sm:text-sm text-slate-600 leading-relaxed">
+                    {rev.comment}
+                  </p>
+                  {rev.photo_url && (
+                    <div className="relative w-20 h-20 rounded-xl overflow-hidden border border-slate-100">
+                      <Image
+                        src={rev.photo_url}
+                        alt={`Review by ${rev.customer_name}`}
+                        fill
+                        sizes="80px"
+                        className="object-cover"
+                      />
+                    </div>
+                  )}
+                </article>
+              ))}
+            </div>
+          </section>
+        )}
+
+        {/* 10. Newsletter + Footer */}
+        <NewsletterSignup source="newsletter" />
       </main>
 
-      <TrustFooter />
+      <TrustFooter settings={settings} />
     </div>
   );
 }

@@ -7,7 +7,7 @@ Production-ready e-commerce storefront for **Chennai Gadgets** built with **Next
 ## Features
 
 ### Public Customer Storefront (No Login Required)
-- **Design**: Blue-and-white storefront with custom `"C"` shopping bag logo, hero showcase banner, 6 category tiles (`Watches`, `Smart Watches`, `Earbuds`, `Headphones`, `Accessories`, `Home Gadgets`), `"Our Products"` grid, `"Order on WhatsApp 7305142434"` banner, and bottom trust bar.
+- **Design**: White-and-blue storefront with official round Chennai Gadgets badge logo ([logo.png](public/logo.png)), promotional hero banner carousel, 7 real-photo category tiles (`Men's Watches`, `Women's Watches`, `Smart Watches`, `Earbuds`, `Headphones`, `Accessories`, `Home Gadgets`), auto-scrolling `"New Arrivals"`, `"Our Products"` grid, `"Order on WhatsApp 7305142434"`, Instagram (`@chennai___gadgets`), and Nesapakkam store footer.
 - **Search & Category Filtering**: Filter by category or search products by name/description in real time.
 - **Product Detail Pages (`/products/[id]`)**: Full product image, INR pricing (`₹1,999` format), stock badge, description, `"Add to Cart"`, and `"Buy on WhatsApp"` pre-filled message.
 - **Persistent Cart (`localStorage`)**: Add, remove, adjust quantities, view cart drawer or `/cart` page, and place orders via `"Order on WhatsApp"` with itemized products, quantities, prices, grand total, and `"Name & delivery address:"`.
@@ -44,6 +44,7 @@ Production-ready e-commerce storefront for **Chennai Gadgets** built with **Next
 │   ├── context/CartContext.tsx   # localStorage-backed shopping cart state
 │   ├── lib/
 │   │   ├── auth/owner.ts         # Server-side owner session & email verification
+│   ├── siteConfig.ts             # Central store contact details, Instagram, logo & Maps URL
 │   │   ├── supabase/             # Browser & cookie-aware SSR Supabase clients
 │   │   ├── validation/product.ts # Input & upload validation
 │   │   ├── format.ts             # Indian Rupee (₹) formatting
@@ -65,13 +66,13 @@ Production-ready e-commerce storefront for **Chennai Gadgets** built with **Next
 
 ### 2. Create the Owner User & Disable Public Sign-ups
 1. In the Supabase Dashboard, go to **Authentication → Providers → Email**.
-2. Create your single owner account under **Authentication → Users → Add user → Create new user** (e.g., `owner@chennaigadgets.com` and a strong password; check **Auto Confirm User**).
+2. Create your single owner account under **Authentication → Users → Add user → Create new user** (e.g., your owner email and a strong password; check **Auto Confirm User**).
 3. Go to **Authentication → Sign In / Providers** (or **Authentication → Settings**) and turn **OFF** **"Allow new users to sign up"** so nobody else can register.
 
 ### 3. Run the Database Schema & RLS SQL
 1. Open **SQL Editor** in your Supabase Dashboard.
 2. Copy the contents of [`supabase/schema.sql`](supabase/schema.sql).
-3. Update the email inside `INSERT INTO public.store_admins (email) VALUES ('owner@chennaigadgets.com')` to match the exact owner email you created in Step 2.
+3. Update the email inside `INSERT INTO public.store_admins (email) VALUES ('your-owner-email@gmail.com')` to match the exact owner email you created in Step 2.
 4. Click **Run**. This creates:
    - `public.products` table
    - `public.store_admins` allowlist + `public.is_store_owner()` helper
@@ -88,7 +89,7 @@ cp .env.example .env.local
 ```env
 NEXT_PUBLIC_SUPABASE_URL=https://your-project-ref.supabase.co
 NEXT_PUBLIC_SUPABASE_ANON_KEY=your-supabase-anon-key
-OWNER_EMAIL=owner@chennaigadgets.com
+OWNER_EMAIL=your-owner-email@gmail.com
 SUPABASE_SERVICE_ROLE_KEY=your-supabase-service-role-key
 NEXT_PUBLIC_SITE_URL=http://localhost:3000
 ```

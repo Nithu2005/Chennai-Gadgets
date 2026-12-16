@@ -1,16 +1,26 @@
+export interface CompressedImageResult {
+  file: File;
+  originalWidth: number;
+  originalHeight: number;
+  isLowResolution: boolean;
+}
+
 /**
- * Compress an image file in the browser using an HTML canvas:
- * - Resizes longest edge to at most `maxDimension` (default 1600px)
- * - Encodes at `quality` (default 0.85) as JPEG (or WebP if source was PNG/WebP)
- * Falls back to the original file if browser canvas APIs are unavailable.
+ * Compress an image file in the browser up to maxDimension (1600px) at ~85% quality.
+ * Also reports original dimensions so admin can warn when < 800px.
  */
 export async function compressImageFile(
   file: File,
   maxDimension = 1600,
   quality = 0.85
-): Promise<File> {
+): Promise<CompressedImageResult> {
   if (typeof window === 'undefined' || !file.type.startsWith('image/')) {
-    return file;
+    return {
+      file,
+      originalWidth: 0,
+      originalHeight: 0,
+      isLowResolution: false,
+    };
   }
 
   return new Promise((resolve) => {
@@ -20,8 +30,10 @@ export async function compressImageFile(
     img.onload = () => {
       URL.revokeObjectURL(objectUrl);
       const { naturalWidth: w, naturalHeight: h } = img;
+      const isLowResolution = w > 0 && h > 0 && Math.max(w, h) < 800;
+
       if (!w || !h) {
-        resolve(file);
+        resolve({ file, originalWidth: 0, originalHeight: 0, isLowResolution: false });
         return;
       }
 
@@ -35,7 +47,7 @@ export async function compressImageFile(
 
       const ctx = canvas.getContext('2d');
       if (!ctx) {
-        resolve(file);
+        resolve({ file, originalWidth: w, originalHeight: h, isLowResolution });
         return;
       }
 
@@ -49,22 +61,20 @@ export async function compressImageFile(
 
       canvas.toBlob(
         (blob) => {
-          if (!blob) {
-            resolve(file);
-            return;
-          }
-          // Keep original if already smaller and didn't need resizing
-          if (scale === 1 && blob.size >= file.size) {
-            resolve(file);
+          if (!blob || (scale === 1 && blob.size >= file.size)) {
+            resolve({ file, originalWidth: w, originalHeight: h, isLowResolution });
             return;
           }
           const baseName = file.name.replace(/\.[^.]+$/, '') || 'product';
-          resolve(
-            new File([blob], `${baseName}.${outputExt}`, {
+          resolve({
+            file: new File([blob], `${baseName}.${outputExt}`, {
               type: outputMime,
               lastModified: Date.now(),
-            })
-          );
+            }),
+            originalWidth: w,
+            originalHeight: h,
+            isLowResolution,
+          });
         },
         outputMime,
         quality
@@ -73,7 +83,7 @@ export async function compressImageFile(
 
     img.onerror = () => {
       URL.revokeObjectURL(objectUrl);
-      resolve(file);
+      resolve({ file, originalWidth: 0, originalHeight: 0, isLowResolution: false });
     };
 
     img.src = objectUrl;

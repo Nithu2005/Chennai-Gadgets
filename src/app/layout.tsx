@@ -1,33 +1,63 @@
 import type { Metadata } from 'next';
 import './globals.css';
 import { CartProvider } from '@/context/CartContext';
+import { StoreCustomerProvider } from '@/context/StoreCustomerContext';
 import { CartDrawer } from '@/components/CartDrawer';
 import { FloatingWhatsAppButton } from '@/components/FloatingWhatsAppButton';
-import { STORE_NAME, STORE_TAGLINE } from '@/lib/constants';
+import { OffersPopup } from '@/components/OffersPopup';
+import { SITE_CONFIG } from '@/lib/siteConfig';
 
 export const metadata: Metadata = {
+  metadataBase: new URL(SITE_CONFIG.siteUrl),
   title: {
-    default: `${STORE_NAME} | ${STORE_TAGLINE}`,
-    template: `%s | ${STORE_NAME}`,
+    default: `${SITE_CONFIG.name} | ${SITE_CONFIG.tagline}`,
+    template: `%s | ${SITE_CONFIG.name}`,
   },
   description:
-    'Shop quality watches, smart watches, wireless earbuds, headphones, accessories, and home gadgets at great prices in Chennai. Order instantly via WhatsApp.',
+    'Shop Men & Women Watches, Smart Watches, Wireless Earbuds, Headphones, Accessories, and Home Gadgets at best prices. Extra 25% OFF on prepaid orders or order on WhatsApp.',
   keywords: [
     'Chennai Gadgets',
+    'Mens Watches',
+    'Womens Watches',
     'Smart Watches',
-    'Watches',
     'Wireless Earbuds',
     'Headphones',
-    'Gadget Store Chennai',
+    'Accessories',
     'Home Gadgets',
   ],
+  icons: {
+    icon: [
+      { url: SITE_CONFIG.logo.favicon, sizes: '48x48' },
+      { url: SITE_CONFIG.logo.icon64, sizes: '64x64', type: 'image/png' },
+      { url: SITE_CONFIG.logo.icon192, sizes: '192x192', type: 'image/png' },
+    ],
+    apple: [
+      { url: SITE_CONFIG.logo.appleTouchIcon, sizes: '180x180', type: 'image/png' },
+    ],
+  },
   openGraph: {
-    title: `${STORE_NAME} | ${STORE_TAGLINE}`,
+    title: `${SITE_CONFIG.name} | ${SITE_CONFIG.tagline}`,
     description:
-      'Smart Living Starts Here. Best Gadgets. Best Prices. Order effortlessly on WhatsApp.',
+      'Smart Living Starts Here. Extra 25% OFF on prepaid orders or order instantly on WhatsApp.',
     type: 'website',
     locale: 'en_IN',
-    siteName: STORE_NAME,
+    siteName: SITE_CONFIG.name,
+    url: SITE_CONFIG.siteUrl,
+    images: [
+      {
+        url: SITE_CONFIG.logo.main,
+        width: 512,
+        height: 512,
+        alt: `${SITE_CONFIG.name} — ${SITE_CONFIG.tagline}`,
+      },
+    ],
+  },
+  twitter: {
+    card: 'summary',
+    title: `${SITE_CONFIG.name} | ${SITE_CONFIG.tagline}`,
+    description:
+      'Shop Watches, Smart Watches, Earbuds, Headphones & Gadgets with instant WhatsApp ordering.',
+    images: [SITE_CONFIG.logo.main],
   },
 };
 
@@ -36,17 +66,41 @@ export default function RootLayout({
 }: Readonly<{
   children: React.ReactNode;
 }>) {
+  const localBusinessJsonLd = {
+    '@context': 'https://schema.org',
+    '@type': 'LocalBusiness',
+    name: SITE_CONFIG.name,
+    description: `${SITE_CONFIG.name} — ${SITE_CONFIG.tagline}`,
+    url: SITE_CONFIG.siteUrl,
+    image: `${SITE_CONFIG.siteUrl}${SITE_CONFIG.logo.main}`,
+    logo: `${SITE_CONFIG.siteUrl}${SITE_CONFIG.logo.main}`,
+    telephone: `+${SITE_CONFIG.phoneE164}`,
+    email: SITE_CONFIG.email,
+    address: {
+      '@type': 'PostalAddress',
+      ...SITE_CONFIG.structuredAddress,
+    },
+    sameAs: [SITE_CONFIG.instagramUrl],
+  };
+
   return (
     <html lang="en">
       <head>
         <link rel="preconnect" href="https://api.whatsapp.com" />
       </head>
       <body className="font-sans min-h-screen flex flex-col bg-white text-[#0A2558]">
-        <CartProvider>
-          {children}
-          <CartDrawer />
-          <FloatingWhatsAppButton />
-        </CartProvider>
+        <script
+          type="application/ld+json"
+          dangerouslySetInnerHTML={{ __html: JSON.stringify(localBusinessJsonLd) }}
+        />
+        <StoreCustomerProvider>
+          <CartProvider>
+            {children}
+            <CartDrawer />
+            <FloatingWhatsAppButton />
+            <OffersPopup />
+          </CartProvider>
+        </StoreCustomerProvider>
       </body>
     </html>
   );

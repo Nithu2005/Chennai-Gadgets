@@ -15,6 +15,7 @@ vi.mock('@/lib/supabase/server', () => ({
       insert: mockInsert,
       update: mockUpdate,
       delete: mockDelete,
+      upsert: mockInsert,
       select: () => ({ order: vi.fn() }),
     }),
     storage: {
@@ -31,7 +32,11 @@ import {
   DELETE as deleteProduct,
   PATCH as updateProduct,
 } from '@/app/api/admin/products/[id]/route';
-import { POST as uploadImage } from '@/app/api/admin/upload/route';
+import {
+  DELETE as deleteUpload,
+  POST as uploadImage,
+} from '@/app/api/admin/upload/route';
+import { POST as storeOps } from '@/app/api/admin/store-ops/route';
 
 const VALID_ID = '11111111-1111-4111-8111-111111111111';
 
@@ -47,11 +52,10 @@ describe('Admin API security enforcement', () => {
     vi.clearAllMocks();
   });
 
-  it('rejects logged-out callers on GET, POST, PATCH, DELETE, and upload with 401', async () => {
+  it('rejects logged-out callers across products, upload, and store-ops with 401', async () => {
     mockGetUser.mockResolvedValue({ data: { user: null }, error: null });
 
-    const getRes = await getProducts();
-    expect(getRes.status).toBe(401);
+    expect((await getProducts()).status).toBe(401);
 
     const postRes = await createProduct(
       new Request('http://localhost/api/admin/products', {
@@ -60,7 +64,7 @@ describe('Admin API security enforcement', () => {
         body: JSON.stringify({
           name: 'Unauthorized Watch',
           price: 199,
-          category: 'Watches',
+          category: "Men's Watches",
           image_url: '/images/products/silver-digital-watch.jpg',
           in_stock: true,
         }),
@@ -72,13 +76,7 @@ describe('Admin API security enforcement', () => {
       new Request(`http://localhost/api/admin/products/${VALID_ID}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          name: 'Hacked Name',
-          price: 1,
-          category: 'Watches',
-          image_url: '/images/products/silver-digital-watch.jpg',
-          in_stock: true,
-        }),
+        body: JSON.stringify({ in_stock: false }),
       }),
       { params: { id: VALID_ID } }
     );
@@ -102,6 +100,27 @@ describe('Admin API security enforcement', () => {
     );
     expect(uploadRes.status).toBe(401);
 
+    const delUploadRes = await deleteUpload(
+      new Request('http://localhost/api/admin/upload', {
+        method: 'DELETE',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ url: 'https://demo.supabase.co/storage/v1/object/public/product-images/x.jpg' }),
+      })
+    );
+    expect(delUploadRes.status).toBe(401);
+
+    const opsRes = await storeOps(
+      new Request('http://localhost/api/admin/store-ops', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'saveSettings',
+          payload: { prepaid_discount_percent: 90 },
+        }),
+      })
+    );
+    expect(opsRes.status).toBe(401);
+
     expect(mockInsert).not.toHaveBeenCalled();
     expect(mockUpdate).not.toHaveBeenCalled();
     expect(mockDelete).not.toHaveBeenCalled();
@@ -121,7 +140,7 @@ describe('Admin API security enforcement', () => {
         body: JSON.stringify({
           name: 'Customer Watch',
           price: 199,
-          category: 'Watches',
+          category: "Men's Watches",
           image_url: '/images/products/silver-digital-watch.jpg',
           in_stock: true,
         }),
@@ -130,5 +149,52 @@ describe('Admin API security enforcement', () => {
 
     expect(postRes.status).toBe(403);
     expect(mockInsert).not.toHaveBeenCalled();
+  });
+
+  it('rejects authenticated owner API calls that submit more than 5 images (HTTP 400)', async () => {
+    mockGetUser.mockResolvedValue({
+      data: { user: { id: 'owner-1', email: 'owner@chennaigadgets.com' } },
+      error: null,
+    });
+
+    const sixImages = [1, 2, 3, 4, 5, 6].map(
+      (n) => `https://demo.supabase.co/storage/v1/object/public/product-images/${n}.jpg`
+    );
+
+    const postRes = await createProduct(
+      new Request('http://localhost/api/admin/products', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name: 'Watch With Six Photos',
+          price: 299,
+          category: "Women's Watches",
+          images: sixImages,
+          in_stock: true,
+        }),
+      })
+    );
+    expect(postRes.status).toBe(400);
+    const json = await postRes.json();
+    expect(json.error).toContain('Maximum 5 photos');
+    expect(mockInsert).not.toHaveBeenCalled();
+
+    const patchRes = await updateProduct(
+      new Request(`http://localhost/api/admin/products/${VALID_ID}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name: 'Watch With Six Photos',
+          price: 299,
+          category: "Women's Watches",
+          image_url: sixImages[0],
+          extra_images: sixImages.slice(1),
+          in_stock: true,
+        }),
+      }),
+      { params: { id: VALID_ID } }
+    );
+    expect(patchRes.status).toBe(400);
+    expect(mockUpdate).not.toHaveBeenCalled();
   });
 });

@@ -1,9 +1,20 @@
 'use client';
 
-import { useCallback } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import Image from 'next/image';
 import Link from 'next/link';
-import { ArrowLeft, Minus, Plus, ShoppingBag, Trash2 } from 'lucide-react';
+import {
+  ArrowLeft,
+  BadgePercent,
+  Bookmark,
+  CreditCard,
+  Loader2,
+  Minus,
+  Plus,
+  ShoppingBag,
+  Tag,
+  Trash2,
+} from 'lucide-react';
 import { StoreHeader } from '@/components/StoreHeader';
 import { TrustFooter } from '@/components/TrustFooter';
 import { WhatsAppIcon } from '@/components/StoreLogo';
@@ -11,11 +22,39 @@ import { WhatsAppFallbackNote } from '@/components/WhatsAppFallbackNote';
 import { useCart } from '@/context/CartContext';
 import { useWhatsAppLink } from '@/hooks/useWhatsAppLink';
 import { formatINR } from '@/lib/format';
+import { calculateOrderTotals, DEFAULT_STORE_SETTINGS } from '@/lib/pricing';
+import { getProductCanonicalPath } from '@/lib/validation/product';
 import { buildCartWhatsAppMessage } from '@/lib/whatsapp';
+import type { Coupon, PaymentMethod } from '@/types/store';
 
 export default function CartPage() {
-  const { items, isHydrated, totalAmount, totalItems, updateQuantity, removeItem, clearCart } =
-    useCart();
+  const {
+    items,
+    savedItems,
+    isHydrated,
+    totalItems,
+    updateQuantity,
+    removeItem,
+    saveForLater,
+    moveToCartFromSaved,
+    removeSavedItem,
+    clearCart,
+  } = useCart();
+
+  const [couponInput, setCouponInput] = useState('');
+  const [appliedCoupon, setAppliedCoupon] = useState<Coupon | null>(null);
+  const [couponLoading, setCouponLoading] = useState(false);
+  const [couponMessage, setCouponMessage] = useState<string | null>(null);
+  const [paymentPreview, setPaymentPreview] = useState<PaymentMethod>('prepaid');
+
+  useEffect(() => {
+    try {
+      const savedCode = window.localStorage.getItem('cg_coupon_code');
+      if (savedCode) setCouponInput(savedCode);
+    } catch {
+      // Ignore
+    }
+  }, []);
 
   const buildOrderMessage = useCallback(
     () => buildCartWhatsAppMessage(items),
@@ -28,12 +67,64 @@ export default function CartPage() {
     isMobile,
   } = useWhatsAppLink(buildOrderMessage);
 
+  const totals = useMemo(
+    () =>
+      calculateOrderTotals({
+        items,
+        coupon: appliedCoupon,
+        settings: DEFAULT_STORE_SETTINGS,
+        paymentMethod: paymentPreview,
+      }),
+    [items, appliedCoupon, paymentPreview]
+  );
+
+  const handleApplyCoupon = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setCouponMessage(null);
+    setCouponLoading(true);
+    try {
+      const res = await fetch('/api/coupons/validate', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ code: couponInput, subtotal: totals.subtotal }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setAppliedCoupon(null);
+        setCouponMessage(data.error || 'Invalid coupon.');
+        return;
+      }
+      setAppliedCoupon(data.coupon as Coupon);
+      setCouponMessage(`Coupon ${data.coupon.code} applied!`);
+      try {
+        window.localStorage.setItem('cg_coupon_code', data.coupon.code);
+      } catch {
+        // Ignore
+      }
+    } catch {
+      setCouponMessage('Network error validating coupon.');
+    } finally {
+      setCouponLoading(false);
+    }
+  };
+
+  const removeCoupon = () => {
+    setAppliedCoupon(null);
+    setCouponInput('');
+    setCouponMessage(null);
+    try {
+      window.localStorage.removeItem('cg_coupon_code');
+    } catch {
+      // Ignore
+    }
+  };
+
   return (
     <div className="min-h-screen flex flex-col bg-white">
       <StoreHeader />
 
-      <main className="flex-1 w-full max-w-4xl mx-auto px-4 sm:px-6 py-6 sm:py-10">
-        <div className="flex items-center justify-between gap-4 mb-6">
+      <main className="flex-1 w-full max-w-5xl mx-auto px-4 sm:px-6 py-6 sm:py-10 space-y-8">
+        <div className="flex items-center justify-between gap-4">
           <div>
             <Link
               href="/"
@@ -60,10 +151,7 @@ export default function CartPage() {
         {!isHydrated ? (
           <div className="space-y-4">
             {[1, 2].map((n) => (
-              <div
-                key={n}
-                className="h-28 rounded-2xl bg-slate-100 animate-pulse"
-              />
+              <div key={n} className="h-28 rounded-2xl bg-slate-100 animate-pulse" />
             ))}
           </div>
         ) : items.length === 0 ? (
@@ -73,10 +161,10 @@ export default function CartPage() {
             </div>
             <h2 className="text-lg font-bold text-[#0A2558]">Your cart is empty</h2>
             <p className="text-sm text-slate-500 mt-1">
-              Add gadgets to your cart and order directly on WhatsApp in one tap.
+              Add gadgets to enjoy 25% OFF on prepaid checkout or order instantly on WhatsApp.
             </p>
             <Link
-              href="/"
+              href="/shop"
               className="inline-block mt-5 px-6 py-3 rounded-xl bg-[#0D5BC6] hover:bg-[#0A4AA3] text-white text-sm font-bold"
             >
               Explore Gadgets
@@ -92,7 +180,7 @@ export default function CartPage() {
                   className="flex gap-4 p-4 rounded-2xl border border-slate-100 bg-white shadow-xs"
                 >
                   <Link
-                    href={`/product/${product.id}`}
+                    href={getProductCanonicalPath(product)}
                     className="relative w-24 h-24 rounded-xl overflow-hidden bg-white border border-slate-100 shrink-0 p-1"
                   >
                     <Image
@@ -106,7 +194,7 @@ export default function CartPage() {
 
                   <div className="flex-1 min-w-0">
                     <Link
-                      href={`/product/${product.id}`}
+                      href={getProductCanonicalPath(product)}
                       className="text-sm sm:text-base font-bold text-[#0A2558] line-clamp-2 hover:text-[#0D5BC6]"
                     >
                       {product.name}
@@ -115,7 +203,7 @@ export default function CartPage() {
                       {formatINR(product.price)} each
                     </p>
 
-                    <div className="flex items-center justify-between mt-3">
+                    <div className="flex items-center justify-between flex-wrap gap-2 mt-3">
                       <div className="inline-flex items-center rounded-xl border border-slate-200 bg-[#F7FAFF]">
                         <button
                           type="button"
@@ -144,6 +232,14 @@ export default function CartPage() {
                         </span>
                         <button
                           type="button"
+                          onClick={() => saveForLater(product.id)}
+                          className="inline-flex items-center gap-1 text-xs font-semibold text-slate-500 hover:text-[#0D5BC6]"
+                        >
+                          <Bookmark className="w-3.5 h-3.5" />
+                          <span className="hidden sm:inline">Save</span>
+                        </button>
+                        <button
+                          type="button"
                           onClick={() => removeItem(product.id)}
                           aria-label={`Remove ${product.name}`}
                           className="p-1.5 text-slate-400 hover:text-red-600"
@@ -157,45 +253,194 @@ export default function CartPage() {
               ))}
             </div>
 
-            {/* Order Summary Card */}
-            <aside className="lg:col-span-5 rounded-2xl border border-slate-100 bg-[#F7FAFF] p-5 sm:p-6 space-y-4">
-              <h2 className="text-lg font-extrabold text-[#0A2558]">Order Summary</h2>
+            {/* Price Breakdown & Checkout Options */}
+            <aside className="lg:col-span-5 rounded-2xl border border-slate-200/80 bg-[#F7FAFF] p-5 sm:p-6 space-y-4">
+              <h2 className="text-lg font-extrabold text-[#0A2558]">Price Breakdown</h2>
+
+              {/* Coupon Form */}
+              <form onSubmit={handleApplyCoupon} className="space-y-1.5">
+                <div className="flex gap-2">
+                  <div className="relative flex-1">
+                    <Tag className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                    <input
+                      type="text"
+                      value={couponInput}
+                      onChange={(e) => setCouponInput(e.target.value.toUpperCase())}
+                      placeholder="Coupon code"
+                      className="w-full pl-8 pr-3 py-2 rounded-xl border border-slate-200 bg-white text-xs font-semibold uppercase"
+                    />
+                  </div>
+                  {appliedCoupon ? (
+                    <button
+                      type="button"
+                      onClick={removeCoupon}
+                      className="px-3 py-2 rounded-xl border border-red-200 bg-red-50 text-red-600 text-xs font-bold"
+                    >
+                      Remove
+                    </button>
+                  ) : (
+                    <button
+                      type="submit"
+                      disabled={couponLoading}
+                      className="px-4 py-2 rounded-xl bg-[#0A2558] text-white text-xs font-bold inline-flex items-center gap-1"
+                    >
+                      {couponLoading && <Loader2 className="w-3 h-3 animate-spin" />}
+                      <span>Apply</span>
+                    </button>
+                  )}
+                </div>
+                {couponMessage && (
+                  <p
+                    className={`text-xs font-medium ${
+                      appliedCoupon ? 'text-emerald-700' : 'text-red-600'
+                    }`}
+                  >
+                    {couponMessage}
+                  </p>
+                )}
+              </form>
+
+              {/* Toggle Preview: Prepaid (25% off) vs COD */}
+              <div className="grid grid-cols-2 gap-2 rounded-xl bg-white p-1 border border-slate-200 text-xs font-bold">
+                <button
+                  type="button"
+                  onClick={() => setPaymentPreview('prepaid')}
+                  className={`py-2 rounded-lg transition-colors ${
+                    paymentPreview === 'prepaid'
+                      ? 'bg-[#0D5BC6] text-white'
+                      : 'text-slate-600'
+                  }`}
+                >
+                  Prepaid (25% OFF)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPaymentPreview('whatsapp_cod')}
+                  className={`py-2 rounded-lg transition-colors ${
+                    paymentPreview === 'whatsapp_cod'
+                      ? 'bg-[#0A2558] text-white'
+                      : 'text-slate-600'
+                  }`}
+                >
+                  WhatsApp / COD
+                </button>
+              </div>
 
               <div className="space-y-2 text-sm border-b border-slate-200 pb-4">
                 <div className="flex justify-between text-slate-600">
-                  <span>Items ({totalItems})</span>
-                  <span>{formatINR(totalAmount)}</span>
+                  <span>Subtotal ({totalItems} items)</span>
+                  <span>{formatINR(totals.subtotal)}</span>
                 </div>
+                {totals.couponDiscount > 0 && (
+                  <div className="flex justify-between text-emerald-700 font-semibold">
+                    <span>Coupon ({appliedCoupon?.code})</span>
+                    <span>-{formatINR(totals.couponDiscount)}</span>
+                  </div>
+                )}
+                {totals.prepaidDiscount > 0 && (
+                  <div className="flex justify-between text-emerald-700 font-bold">
+                    <span>Prepaid Discount (25%)</span>
+                    <span>-{formatINR(totals.prepaidDiscount)}</span>
+                  </div>
+                )}
                 <div className="flex justify-between text-slate-600">
-                  <span>Payment Method</span>
-                  <span className="font-semibold text-[#0A2558]">Order via WhatsApp</span>
+                  <span>Shipping</span>
+                  <span>
+                    {totals.shippingCharge === 0 ? (
+                      <span className="text-emerald-700 font-bold">FREE</span>
+                    ) : (
+                      formatINR(totals.shippingCharge)
+                    )}
+                  </span>
                 </div>
               </div>
 
+              {totals.totalSavings > 0 && (
+                <div className="flex items-center gap-2 rounded-xl bg-emerald-50 border border-emerald-200 px-3 py-2 text-xs font-bold text-emerald-800">
+                  <BadgePercent className="w-4 h-4 shrink-0" />
+                  <span>You save {formatINR(totals.totalSavings)} on this order!</span>
+                </div>
+              )}
+
               <div className="flex justify-between items-center">
-                <span className="text-base font-bold text-[#0A2558]">Grand Total</span>
+                <span className="text-base font-bold text-[#0A2558]">Total Payable</span>
                 <span className="text-2xl font-extrabold text-[#0D5BC6]">
-                  {formatINR(totalAmount)}
+                  {formatINR(totals.total)}
                 </span>
               </div>
+
+              <Link
+                href="/checkout"
+                className="flex items-center justify-center gap-2 w-full py-3.5 px-5 rounded-xl bg-[#0D5BC6] hover:bg-[#0A4AA3] text-white font-bold text-sm sm:text-base shadow-sm transition-colors"
+              >
+                <CreditCard className="w-5 h-5" />
+                <span>Proceed to Checkout (Prepaid 25% OFF)</span>
+              </Link>
 
               <a
                 href={orderHref}
                 target={isMobile ? undefined : '_blank'}
                 rel={isMobile ? undefined : 'noopener noreferrer'}
-                className="flex items-center justify-center gap-2 w-full py-3.5 px-5 rounded-xl bg-[#25D366] hover:bg-[#1EBE5D] text-white font-bold text-base shadow-sm transition-colors"
+                className="flex items-center justify-center gap-2 w-full py-3.5 px-5 rounded-xl bg-[#25D366] hover:bg-[#1EBE5D] text-white font-bold text-sm sm:text-base shadow-sm transition-colors"
               >
                 <WhatsAppIcon className="w-5 h-5" />
-                <span>Order on WhatsApp</span>
+                <span>Order on WhatsApp / COD</span>
               </a>
 
               <WhatsAppFallbackNote webFallbackHref={webFallbackHref} />
-
-              <p className="text-xs text-slate-500 text-center">
-                Clicking above opens WhatsApp with your itemized order ready to send.
-              </p>
             </aside>
           </div>
+        )}
+
+        {/* Saved for Later Section */}
+        {savedItems.length > 0 && (
+          <section className="space-y-4 pt-4 border-t border-slate-100">
+            <h2 className="text-lg font-extrabold text-[#0A2558]">
+              Saved for Later ({savedItems.length})
+            </h2>
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+              {savedItems.map((prod) => (
+                <div
+                  key={prod.id}
+                  className="flex gap-3 p-3 rounded-2xl border border-slate-100 bg-white"
+                >
+                  <div className="relative w-16 h-16 rounded-xl border border-slate-100 shrink-0 p-1">
+                    <Image
+                      src={prod.image_url}
+                      alt={prod.name}
+                      fill
+                      sizes="64px"
+                      className="object-contain"
+                    />
+                  </div>
+                  <div className="flex-1 min-w-0">
+                    <p className="text-xs font-bold text-[#0A2558] line-clamp-2">
+                      {prod.name}
+                    </p>
+                    <p className="text-sm font-extrabold text-[#0D5BC6] mt-0.5">
+                      {formatINR(prod.price)}
+                    </p>
+                    <div className="flex items-center gap-3 mt-2 text-xs font-bold">
+                      <button
+                        type="button"
+                        onClick={() => moveToCartFromSaved(prod.id)}
+                        className="text-[#0D5BC6] hover:underline"
+                      >
+                        Move to Cart
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => removeSavedItem(prod.id)}
+                        className="text-slate-400 hover:text-red-600"
+                      >
+                        Remove
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </section>
         )}
       </main>
 

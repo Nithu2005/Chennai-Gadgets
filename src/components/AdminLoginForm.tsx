@@ -43,7 +43,7 @@ export function AdminLoginForm({ isConfigured }: { isConfigured: boolean }) {
     <div className="min-h-screen flex items-center justify-center px-4 py-12 bg-[#F7FAFF]">
       <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-6 sm:p-8 shadow-sm">
         <div className="flex flex-col items-center text-center mb-6">
-          <StoreLogo />
+          <StoreLogo size="login" />
           <div className="mt-5 inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#EEF4FF] text-[#0D5BC6] text-xs font-bold">
             <Lock className="w-3.5 h-3.5" />
             <span>Owner Login Only</span>
@@ -90,7 +90,7 @@ export function AdminLoginForm({ isConfigured }: { isConfigured: boolean }) {
               autoComplete="email"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
-              placeholder="owner@chennaigadgets.com"
+              placeholder="chennaigadgets4u@gmail.com"
               className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm text-[#0A2558] focus:outline-none focus:ring-2 focus:ring-[#0D5BC6]"
             />
           </div>

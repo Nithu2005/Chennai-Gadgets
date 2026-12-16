@@ -53,3 +53,24 @@ export function createPublicAnonClient() {
     },
   });
 }
+
+/**
+ * Server-only service-role client used exclusively in verified server routes
+ * (e.g., Razorpay order verification, customer CRM consent capture, order tracking).
+ */
+export function createServiceRoleClient() {
+  const { url, isConfigured } = getSupabaseEnv();
+  const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY?.trim() || '';
+  if (!isConfigured || !serviceKey || serviceKey.includes('your-supabase-service-role-key')) {
+    return null;
+  }
+  return createSupabaseJsClient(url, serviceKey, {
+    auth: {
+      persistSession: false,
+      autoRefreshToken: false,
+    },
+    global: {
+      fetch: (input, init) => fetch(input, { ...init, cache: 'no-store' }),
+    },
+  });
+}

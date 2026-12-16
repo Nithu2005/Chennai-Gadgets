@@ -1,0 +1,41 @@
+'use client';
+
+import React, { useEffect, useState } from 'react';
+import { Sparkles } from 'lucide-react';
+
+interface AnnouncementBarProps {
+  announcements?: string[];
+}
+
+const DEFAULT_ANNOUNCEMENTS = [
+  'Extra 25% OFF on prepaid orders',
+  'Order on WhatsApp 7305142434',
+  'Fast Delivery across India',
+];
+
+export function AnnouncementBar({ announcements }: AnnouncementBarProps) {
+  const items =
+    announcements && announcements.length > 0
+      ? announcements
+      : DEFAULT_ANNOUNCEMENTS;
+  const [index, setIndex] = useState(0);
+
+  useEffect(() => {
+    if (items.length <= 1) return;
+    const timer = window.setInterval(() => {
+      setIndex((prev) => (prev + 1) % items.length);
+    }, 3500);
+    return () => window.clearInterval(timer);
+  }, [items.length]);
+
+  return (
+    <div className="bg-[#082454] text-white text-[11px] sm:text-xs font-semibold py-2 px-4">
+      <div className="max-w-7xl mx-auto flex items-center justify-center gap-2 text-center">
+        <Sparkles className="w-3.5 h-3.5 text-[#FACC15] shrink-0" />
+        <p key={index} className="truncate">
+          {items[index % items.length]}
+        </p>
+      </div>
+    </div>
+  );
+}

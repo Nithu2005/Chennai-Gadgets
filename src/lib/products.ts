@@ -1,8 +1,9 @@
 import { unstable_noStore as noStore } from 'next/cache';
 import { createPublicAnonClient } from '@/lib/supabase/server';
 import { getSupabaseEnv } from '@/lib/supabase/env';
-import { normalizeProductRow } from '@/lib/validation/product';
+import { normalizeProductRow, slugifyProductName } from '@/lib/validation/product';
 import type { Product, ProductCategory } from '@/types/product';
+import type { Review } from '@/types/store';
 
 export interface PublicProductsResult {
   products: Product[];
@@ -10,9 +11,6 @@ export interface PublicProductsResult {
   configured: boolean;
 }
 
-/**
- * Fetch all products for the public storefront using the read-only anon client.
- */
 export async function fetchPublicProducts(): Promise<PublicProductsResult> {
   noStore();
   const { isConfigured } = getSupabaseEnv();
@@ -61,16 +59,14 @@ export interface PublicProductDetailResult {
   notFound: boolean;
 }
 
-/**
- * Fetch a single product by UUID for the public product detail page.
- */
+const UUID_REGEX =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
 export async function fetchPublicProductById(
   id: string
 ): Promise<PublicProductDetailResult> {
   noStore();
-  const uuidRegex =
-    /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
-  if (!uuidRegex.test(id)) {
+  if (!UUID_REGEX.test(id)) {
     return { product: null, error: null, notFound: true };
   }
 
@@ -118,8 +114,34 @@ export async function fetchPublicProductById(
 }
 
 /**
- * Fetch up to 8 similar products from the same category (excluding current product).
+ * Look up a product by clean URL slug (or UUID fallback).
  */
+export async function fetchPublicProductBySlug(
+  slugOrId: string
+): Promise<PublicProductDetailResult> {
+  if (UUID_REGEX.test(slugOrId)) {
+    return fetchPublicProductById(slugOrId);
+  }
+
+  const { products, error } = await fetchPublicProducts();
+  if (error) {
+    return { product: null, error, notFound: false };
+  }
+
+  const normalized = slugOrId.trim().toLowerCase();
+  const match = products.find(
+    (p) =>
+      p.slug.toLowerCase() === normalized ||
+      slugifyProductName(p.name) === normalized
+  );
+
+  if (!match) {
+    return { product: null, error: null, notFound: true };
+  }
+
+  return { product: match, error: null, notFound: false };
+}
+
 export async function fetchSimilarProducts(
   category: ProductCategory,
   excludeId: string
@@ -138,4 +160,26 @@ export async function fetchSimilarProducts(
 
   if (error || !data) return [];
   return data.map((row) => normalizeProductRow(row as Record<string, unknown>));
+}
+
+export async function fetchApprovedReviewsForProduct(
+  productId: string
+): Promise<Review[]> {
+  noStore();
+  const supabase = createPublicAnonClient();
+  if (!supabase) return [];
+
+  try {
+    const { data, error } = await supabase
+      .from('reviews')
+      .select('*')
+      .eq('product_id', productId)
+      .eq('is_approved', true)
+      .order('created_at', { ascending: false });
+
+    if (error || !data) return [];
+    return data as Review[];
+  } catch {
+    return [];
+  }
 }

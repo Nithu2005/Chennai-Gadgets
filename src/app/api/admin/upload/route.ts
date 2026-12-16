@@ -2,6 +2,10 @@ import { randomUUID } from 'crypto';
 import { NextResponse } from 'next/server';
 import { requireOwnerSession } from '@/lib/auth/owner';
 import { PRODUCT_IMAGE_BUCKET } from '@/lib/constants';
+import {
+  deleteUnusedProductImages,
+  extractProductStoragePath,
+} from '@/lib/supabase/storage';
 import { ALLOWED_IMAGE_MIME_TYPES, MAX_IMAGE_SIZE_BYTES } from '@/lib/validation/product';
 
 const MIME_TO_EXT: Record<string, string> = {
@@ -64,4 +68,47 @@ export async function POST(request: Request) {
   } = auth.supabase.storage.from(PRODUCT_IMAGE_BUCKET).getPublicUrl(filePath);
 
   return NextResponse.json({ url: publicUrl }, { status: 201 });
+}
+
+export async function DELETE(request: Request) {
+  const auth = await requireOwnerSession();
+  if (!auth.ok) return auth.response;
+
+  let body: unknown;
+  try {
+    body = await request.json();
+  } catch {
+    return NextResponse.json({ error: 'Invalid JSON payload.' }, { status: 400 });
+  }
+
+  const record = body && typeof body === 'object' ? (body as Record<string, unknown>) : {};
+  const rawUrls: string[] = [];
+  if (typeof record.url === 'string' && record.url.trim()) {
+    rawUrls.push(record.url.trim());
+  }
+  if (Array.isArray(record.urls)) {
+    for (const u of record.urls) {
+      if (typeof u === 'string' && u.trim()) rawUrls.push(u.trim());
+    }
+  }
+
+  if (rawUrls.length === 0) {
+    return NextResponse.json({ error: 'At least one image URL is required.' }, { status: 400 });
+  }
+
+  const validBucketUrls = rawUrls.filter((u) => extractProductStoragePath(u) !== null);
+  if (validBucketUrls.length === 0) {
+    return NextResponse.json({ deletedPaths: [] });
+  }
+
+  const { deletedPaths, error } = await deleteUnusedProductImages(
+    auth.supabase,
+    validBucketUrls
+  );
+
+  if (error) {
+    return NextResponse.json({ error }, { status: 500 });
+  }
+
+  return NextResponse.json({ deletedPaths });
 }
