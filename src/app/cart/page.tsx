@@ -120,7 +120,7 @@ export default function CartPage() {
   };
 
   return (
-    <div className="min-h-screen flex flex-col bg-white">
+    <div className="min-h-screen flex flex-col bg-rg-blush text-rg-rosewood">
       <StoreHeader />
 
       <main className="flex-1 w-full max-w-5xl mx-auto px-4 sm:px-6 py-6 sm:py-10 space-y-8">
@@ -128,12 +128,12 @@ export default function CartPage() {
           <div>
             <Link
               href="/"
-              className="inline-flex items-center gap-1.5 text-sm font-semibold text-[#0D5BC6] hover:underline mb-2"
+              className="inline-flex items-center gap-1.5 text-sm font-semibold text-rg-accent hover:underline mb-2"
             >
               <ArrowLeft className="w-4 h-4" />
               <span>Continue Shopping</span>
             </Link>
-            <h1 className="text-2xl sm:text-3xl font-extrabold text-[#0A2558]">
+            <h1 className="font-heading text-2xl sm:text-3xl font-bold text-rg-rosewood">
               Shopping Cart ({totalItems})
             </h1>
           </div>
@@ -141,7 +141,7 @@ export default function CartPage() {
             <button
               type="button"
               onClick={clearCart}
-              className="text-xs sm:text-sm font-semibold text-slate-500 hover:text-red-600"
+              className="text-xs sm:text-sm font-semibold text-rg-muted hover:text-red-600"
             >
               Clear Cart
             </button>
@@ -151,21 +151,21 @@ export default function CartPage() {
         {!isHydrated ? (
           <div className="space-y-4">
             {[1, 2].map((n) => (
-              <div key={n} className="h-28 rounded-2xl bg-slate-100 animate-pulse" />
+              <div key={n} className="h-28 rounded-2xl bg-rg-tile animate-pulse" />
             ))}
           </div>
         ) : items.length === 0 ? (
-          <div className="rounded-2xl border border-slate-100 bg-[#F7FAFF] p-10 text-center">
-            <div className="w-16 h-16 rounded-2xl bg-[#DCEBFF] text-[#0D5BC6] flex items-center justify-center mx-auto mb-4">
+          <div className="rounded-2xl border border-rg-border bg-white p-10 text-center">
+            <div className="w-16 h-16 rounded-2xl bg-rg-tile text-rg-accent flex items-center justify-center mx-auto mb-4">
               <ShoppingBag className="w-8 h-8" />
             </div>
-            <h2 className="text-lg font-bold text-[#0A2558]">Your cart is empty</h2>
-            <p className="text-sm text-slate-500 mt-1">
+            <h2 className="font-heading text-lg font-bold text-rg-rosewood">Your cart is empty</h2>
+            <p className="text-sm text-rg-muted-on-white mt-1">
               Add gadgets to enjoy 25% OFF on prepaid checkout or order instantly on WhatsApp.
             </p>
             <Link
               href="/shop"
-              className="inline-block mt-5 px-6 py-3 rounded-xl bg-[#0D5BC6] hover:bg-[#0A4AA3] text-white text-sm font-bold"
+              className="inline-block mt-5 px-6 py-3 rounded-xl bg-rg-primary hover:bg-rg-primary-hover text-white text-sm font-bold"
             >
               Explore Gadgets
             </Link>
@@ -177,11 +177,11 @@ export default function CartPage() {
               {items.map(({ product, quantity }) => (
                 <div
                   key={product.id}
-                  className="flex gap-4 p-4 rounded-2xl border border-slate-100 bg-white shadow-xs"
+                  className="flex gap-4 p-4 rounded-2xl border border-rg-border bg-white shadow-xs"
                 >
                   <Link
                     href={getProductCanonicalPath(product)}
-                    className="relative w-24 h-24 rounded-xl overflow-hidden bg-white border border-slate-100 shrink-0 p-1"
+                    className="relative w-24 h-24 rounded-xl overflow-hidden bg-white border border-rg-border/60 shrink-0 p-1"
                   >
                     <Image
                       src={product.image_url}
@@ -195,45 +195,45 @@ export default function CartPage() {
                   <div className="flex-1 min-w-0">
                     <Link
                       href={getProductCanonicalPath(product)}
-                      className="text-sm sm:text-base font-bold text-[#0A2558] line-clamp-2 hover:text-[#0D5BC6]"
+                      className="text-sm sm:text-base font-bold text-rg-rosewood line-clamp-2 hover:text-rg-accent"
                     >
                       {product.name}
                     </Link>
-                    <p className="text-xs text-slate-500 mt-0.5">
+                    <p className="text-xs text-rg-muted-on-white mt-0.5">
                       {formatINR(product.price)} each
                     </p>
 
                     <div className="flex items-center justify-between flex-wrap gap-2 mt-3">
-                      <div className="inline-flex items-center rounded-xl border border-slate-200 bg-[#F7FAFF]">
+                      <div className="inline-flex items-center rounded-xl border border-rg-border bg-rg-blush">
                         <button
                           type="button"
                           onClick={() => updateQuantity(product.id, quantity - 1)}
                           aria-label={`Decrease quantity of ${product.name}`}
-                          className="p-2 text-[#0A2558] hover:bg-slate-200/70 rounded-l-xl"
+                          className="p-2 text-rg-rosewood hover:bg-rg-tile rounded-l-xl"
                         >
                           <Minus className="w-4 h-4" />
                         </button>
-                        <span className="px-3 text-sm font-bold text-[#0A2558]">
+                        <span className="px-3 text-sm font-bold text-rg-rosewood">
                           {quantity}
                         </span>
                         <button
                           type="button"
                           onClick={() => updateQuantity(product.id, quantity + 1)}
                           aria-label={`Increase quantity of ${product.name}`}
-                          className="p-2 text-[#0A2558] hover:bg-slate-200/70 rounded-r-xl"
+                          className="p-2 text-rg-rosewood hover:bg-rg-tile rounded-r-xl"
                         >
                           <Plus className="w-4 h-4" />
                         </button>
                       </div>
 
                       <div className="flex items-center gap-3">
-                        <span className="text-base font-extrabold text-[#0D5BC6]">
+                        <span className="text-base font-extrabold text-rg-accent">
                           {formatINR(product.price * quantity)}
                         </span>
                         <button
                           type="button"
                           onClick={() => saveForLater(product.id)}
-                          className="inline-flex items-center gap-1 text-xs font-semibold text-slate-500 hover:text-[#0D5BC6]"
+                          className="inline-flex items-center gap-1 text-xs font-semibold text-rg-muted-on-white hover:text-rg-accent"
                         >
                           <Bookmark className="w-3.5 h-3.5" />
                           <span className="hidden sm:inline">Save</span>
@@ -242,7 +242,7 @@ export default function CartPage() {
                           type="button"
                           onClick={() => removeItem(product.id)}
                           aria-label={`Remove ${product.name}`}
-                          className="p-1.5 text-slate-400 hover:text-red-600"
+                          className="p-1.5 text-rg-muted-on-white hover:text-red-600"
                         >
                           <Trash2 className="w-4 h-4" />
                         </button>
@@ -254,20 +254,20 @@ export default function CartPage() {
             </div>
 
             {/* Price Breakdown & Checkout Options */}
-            <aside className="lg:col-span-5 rounded-2xl border border-slate-200/80 bg-[#F7FAFF] p-5 sm:p-6 space-y-4">
-              <h2 className="text-lg font-extrabold text-[#0A2558]">Price Breakdown</h2>
+            <aside className="lg:col-span-5 rounded-2xl border border-rg-border bg-white p-5 sm:p-6 space-y-4">
+              <h2 className="font-heading text-lg font-bold text-rg-rosewood">Price Breakdown</h2>
 
               {/* Coupon Form */}
               <form onSubmit={handleApplyCoupon} className="space-y-1.5">
                 <div className="flex gap-2">
                   <div className="relative flex-1">
-                    <Tag className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                    <Tag className="w-3.5 h-3.5 text-rg-muted-on-white absolute left-3 top-1/2 -translate-y-1/2" />
                     <input
                       type="text"
                       value={couponInput}
                       onChange={(e) => setCouponInput(e.target.value.toUpperCase())}
                       placeholder="Coupon code"
-                      className="w-full pl-8 pr-3 py-2 rounded-xl border border-slate-200 bg-white text-xs font-semibold uppercase"
+                      className="w-full pl-8 pr-3 py-2 rounded-xl border border-rg-border bg-rg-blush/50 text-xs font-semibold uppercase text-rg-rosewood"
                     />
                   </div>
                   {appliedCoupon ? (
@@ -282,7 +282,7 @@ export default function CartPage() {
                     <button
                       type="submit"
                       disabled={couponLoading}
-                      className="px-4 py-2 rounded-xl bg-[#0A2558] text-white text-xs font-bold inline-flex items-center gap-1"
+                      className="px-4 py-2 rounded-xl bg-rg-primary hover:bg-rg-primary-hover text-white text-xs font-bold inline-flex items-center gap-1"
                     >
                       {couponLoading && <Loader2 className="w-3 h-3 animate-spin" />}
                       <span>Apply</span>
@@ -301,14 +301,14 @@ export default function CartPage() {
               </form>
 
               {/* Toggle Preview: Prepaid (25% off) vs COD */}
-              <div className="grid grid-cols-2 gap-2 rounded-xl bg-white p-1 border border-slate-200 text-xs font-bold">
+              <div className="grid grid-cols-2 gap-2 rounded-xl bg-rg-blush p-1 border border-rg-border text-xs font-bold">
                 <button
                   type="button"
                   onClick={() => setPaymentPreview('prepaid')}
                   className={`py-2 rounded-lg transition-colors ${
                     paymentPreview === 'prepaid'
-                      ? 'bg-[#0D5BC6] text-white'
-                      : 'text-slate-600'
+                      ? 'bg-rg-primary text-white'
+                      : 'text-rg-muted-on-white'
                   }`}
                 >
                   Prepaid (25% OFF)
@@ -318,16 +318,16 @@ export default function CartPage() {
                   onClick={() => setPaymentPreview('whatsapp_cod')}
                   className={`py-2 rounded-lg transition-colors ${
                     paymentPreview === 'whatsapp_cod'
-                      ? 'bg-[#0A2558] text-white'
-                      : 'text-slate-600'
+                      ? 'bg-rg-primary text-white'
+                      : 'text-rg-muted-on-white'
                   }`}
                 >
                   WhatsApp / COD
                 </button>
               </div>
 
-              <div className="space-y-2 text-sm border-b border-slate-200 pb-4">
-                <div className="flex justify-between text-slate-600">
+              <div className="space-y-2 text-sm border-b border-rg-border pb-4">
+                <div className="flex justify-between text-rg-muted-on-white">
                   <span>Subtotal ({totalItems} items)</span>
                   <span>{formatINR(totals.subtotal)}</span>
                 </div>
@@ -343,7 +343,7 @@ export default function CartPage() {
                     <span>-{formatINR(totals.prepaidDiscount)}</span>
                   </div>
                 )}
-                <div className="flex justify-between text-slate-600">
+                <div className="flex justify-between text-rg-muted-on-white">
                   <span>Shipping</span>
                   <span>
                     {totals.shippingCharge === 0 ? (
@@ -363,15 +363,15 @@ export default function CartPage() {
               )}
 
               <div className="flex justify-between items-center">
-                <span className="text-base font-bold text-[#0A2558]">Total Payable</span>
-                <span className="text-2xl font-extrabold text-[#0D5BC6]">
+                <span className="text-base font-bold text-rg-rosewood">Total Payable</span>
+                <span className="text-2xl font-extrabold text-rg-accent">
                   {formatINR(totals.total)}
                 </span>
               </div>
 
               <Link
                 href="/checkout"
-                className="flex items-center justify-center gap-2 w-full py-3.5 px-5 rounded-xl bg-[#0D5BC6] hover:bg-[#0A4AA3] text-white font-bold text-sm sm:text-base shadow-sm transition-colors"
+                className="flex items-center justify-center gap-2 w-full py-3.5 px-5 rounded-xl bg-rg-primary hover:bg-rg-primary-hover text-white font-bold text-sm sm:text-base shadow-sm transition-colors"
               >
                 <CreditCard className="w-5 h-5" />
                 <span>Proceed to Checkout (Prepaid 25% OFF)</span>
@@ -381,7 +381,7 @@ export default function CartPage() {
                 href={orderHref}
                 target={isMobile ? undefined : '_blank'}
                 rel={isMobile ? undefined : 'noopener noreferrer'}
-                className="flex items-center justify-center gap-2 w-full py-3.5 px-5 rounded-xl bg-[#25D366] hover:bg-[#1EBE5D] text-white font-bold text-sm sm:text-base shadow-sm transition-colors"
+                className="flex items-center justify-center gap-2 w-full py-3.5 px-5 rounded-xl bg-rg-wa hover:bg-rg-wa-hover text-white font-bold text-sm sm:text-base shadow-sm transition-colors"
               >
                 <WhatsAppIcon className="w-5 h-5" />
                 <span>Order on WhatsApp / COD</span>
@@ -394,17 +394,17 @@ export default function CartPage() {
 
         {/* Saved for Later Section */}
         {savedItems.length > 0 && (
-          <section className="space-y-4 pt-4 border-t border-slate-100">
-            <h2 className="text-lg font-extrabold text-[#0A2558]">
+          <section className="space-y-4 pt-4 border-t border-rg-border">
+            <h2 className="font-heading text-lg font-bold text-rg-rosewood">
               Saved for Later ({savedItems.length})
             </h2>
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
               {savedItems.map((prod) => (
                 <div
                   key={prod.id}
-                  className="flex gap-3 p-3 rounded-2xl border border-slate-100 bg-white"
+                  className="flex gap-3 p-3 rounded-2xl border border-rg-border bg-white"
                 >
-                  <div className="relative w-16 h-16 rounded-xl border border-slate-100 shrink-0 p-1">
+                  <div className="relative w-16 h-16 rounded-xl border border-rg-border/60 shrink-0 p-1">
                     <Image
                       src={prod.image_url}
                       alt={prod.name}
@@ -414,24 +414,24 @@ export default function CartPage() {
                     />
                   </div>
                   <div className="flex-1 min-w-0">
-                    <p className="text-xs font-bold text-[#0A2558] line-clamp-2">
+                    <p className="text-xs font-bold text-rg-rosewood line-clamp-2">
                       {prod.name}
                     </p>
-                    <p className="text-sm font-extrabold text-[#0D5BC6] mt-0.5">
+                    <p className="text-sm font-extrabold text-rg-accent mt-0.5">
                       {formatINR(prod.price)}
                     </p>
                     <div className="flex items-center gap-3 mt-2 text-xs font-bold">
                       <button
                         type="button"
                         onClick={() => moveToCartFromSaved(prod.id)}
-                        className="text-[#0D5BC6] hover:underline"
+                        className="text-rg-accent hover:underline"
                       >
                         Move to Cart
                       </button>
                       <button
                         type="button"
                         onClick={() => removeSavedItem(prod.id)}
-                        className="text-slate-400 hover:text-red-600"
+                        className="text-rg-muted-on-white hover:text-red-600"
                       >
                         Remove
                       </button>

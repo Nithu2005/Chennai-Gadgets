@@ -1,111 +1,159 @@
 'use client';
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import Image from 'next/image';
+import Image, { type ImageLoader } from 'next/image';
 import Link from 'next/link';
-import { ArrowRight, ChevronLeft, ChevronRight } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Pause, Play } from 'lucide-react';
+import { useInfiniteSlider } from '@/hooks/useInfiniteSlider';
+import { getHeroSlideAsset } from '@/lib/heroSlides';
 import type { HeroBanner } from '@/types/store';
 
+const DEFAULT_HERO_TARGET = '#new-arrivals';
+
+/**
+ * Serves the 800x400 WebP for narrow mobile slots and the 1600x800 WebP
+ * for high-DPR displays and desktop without server re-encoding delay.
+ */
+const heroSlideLoader: ImageLoader = ({ src, width }) => {
+  const asset = getHeroSlideAsset(src);
+  if (!asset) return src;
+  return width <= 800 ? asset.webp800 : asset.webp1600;
+};
+
 export function HeroCarousel({ banners }: { banners: HeroBanner[] }) {
-  const [trackIndex, setTrackIndex] = useState(0);
-  const [transitionEnabled, setTransitionEnabled] = useState(true);
-  const [paused, setPaused] = useState(false);
-  const [reducedMotion, setReducedMotion] = useState(false);
+  const [userPaused, setUserPaused] = useState(false);
+
+  const count = banners.length;
+  const {
+    trackItems,
+    trackIndex,
+    activeIndex,
+    transitionEnabled,
+    isLooping,
+    stepNext,
+    stepPrev,
+    goTo,
+    handleTransitionEnd,
+  } = useInfiniteSlider(banners, 600);
+
+  // Ref-backed state so ONE interval timer handles auto-scroll safely under Strict Mode
+  const trackIndexRef = useRef(trackIndex);
+  trackIndexRef.current = trackIndex;
+  const interactionPausedRef = useRef(false);
+  const manualPausedRef = useRef(false);
+  manualPausedRef.current = userPaused;
 
   const touchStartRef = useRef<{ x: number; y: number } | null>(null);
   const didSwipeRef = useRef(false);
+  const lastTouchTsRef = useRef(0);
   const resumeTimerRef = useRef<number | null>(null);
 
-  const count = banners.length;
-
-  useEffect(() => {
-    if (typeof window === 'undefined' || !window.matchMedia) return;
-    const mq = window.matchMedia('(prefers-reduced-motion: reduce)');
-    setReducedMotion(mq.matches);
-    const onChange = (e: MediaQueryListEvent) => setReducedMotion(e.matches);
-    mq.addEventListener('change', onChange);
-    return () => mq.removeEventListener('change', onChange);
+  const clearResumeTimer = useCallback(() => {
+    if (resumeTimerRef.current !== null) {
+      window.clearTimeout(resumeTimerRef.current);
+      resumeTimerRef.current = null;
+    }
   }, []);
 
-  useEffect(() => {
-    return () => {
-      if (resumeTimerRef.current) window.clearTimeout(resumeTimerRef.current);
-    };
-  }, []);
+  const scheduleResume = useCallback(
+    (delayMs = 1500) => {
+      interactionPausedRef.current = true;
+      clearResumeTimer();
+      resumeTimerRef.current = window.setTimeout(() => {
+        interactionPausedRef.current = false;
+        resumeTimerRef.current = null;
+      }, delayMs);
+    },
+    [clearResumeTimer]
+  );
 
-  const pauseAndResumeLater = useCallback((delayMs = 1500) => {
-    setPaused(true);
-    if (resumeTimerRef.current) window.clearTimeout(resumeTimerRef.current);
-    resumeTimerRef.current = window.setTimeout(() => setPaused(false), delayMs);
-  }, []);
-
-  // Automatic 3-second infinite slide loop (respects prefers-reduced-motion)
+  // Single 4-second auto-scroll timer (ignores prefers-reduced-motion; userPause controls motion)
   useEffect(() => {
-    if (reducedMotion || paused || count <= 1) return;
+    if (count <= 1) return;
+
     const intervalId = window.setInterval(() => {
-      setTransitionEnabled(true);
-      setTrackIndex((prev) => (prev >= count ? count : prev + 1));
-    }, 3000);
-    return () => window.clearInterval(intervalId);
-  }, [paused, reducedMotion, count]);
+      if (
+        document.hidden ||
+        manualPausedRef.current ||
+        interactionPausedRef.current
+      ) {
+        return;
+      }
+      stepNext();
+    }, 4000);
+
+    return () => {
+      window.clearInterval(intervalId);
+    };
+  }, [count, stepNext]);
+
+  // Pause when tab is hidden and resume immediately when visible or on bfcache return
+  useEffect(() => {
+    if (typeof document === 'undefined' || typeof window === 'undefined') return;
+
+    const handleVisibility = () => {
+      clearResumeTimer();
+      interactionPausedRef.current = document.hidden;
+    };
+
+    const handlePageShow = () => {
+      clearResumeTimer();
+      interactionPausedRef.current = false;
+    };
+
+    document.addEventListener('visibilitychange', handleVisibility);
+    window.addEventListener('pageshow', handlePageShow);
+    return () => {
+      clearResumeTimer();
+      document.removeEventListener('visibilitychange', handleVisibility);
+      window.removeEventListener('pageshow', handlePageShow);
+    };
+  }, [clearResumeTimer]);
 
   if (count === 0) return null;
 
-  const isInfiniteLoop = count > 1 && !reducedMotion;
-  // Clone first slide at the end so slide N -> slide 1 animates without jumping
-  const trackSlides = isInfiniteLoop ? [...banners, banners[0]] : banners;
-  const activeDot = trackIndex % count;
-
-  const handleTransitionEnd = () => {
-    if (!isInfiniteLoop || trackIndex < count) return;
-    // Snap cleanly from cloned last slot back to real index 0 with no flash
-    setTransitionEnabled(false);
-    setTrackIndex(0);
-    window.requestAnimationFrame(() => {
-      window.requestAnimationFrame(() => {
-        setTransitionEnabled(true);
-      });
-    });
-  };
-
-  const goTo = (nextIdx: number) => {
-    pauseAndResumeLater(1500);
-    setTransitionEnabled(true);
-    setTrackIndex(((nextIdx % count) + count) % count);
-  };
-
-  const goNext = () => {
-    pauseAndResumeLater(1500);
-    setTransitionEnabled(true);
-    if (isInfiniteLoop) {
-      setTrackIndex((prev) => (prev >= count ? count : prev + 1));
-    } else {
-      setTrackIndex((prev) => (prev + 1) % count);
+  const handleSlideClick = (
+    e: React.MouseEvent<HTMLAnchorElement>,
+    href: string
+  ) => {
+    if (didSwipeRef.current) {
+      e.preventDefault();
+      didSwipeRef.current = false;
+      return;
     }
-  };
-
-  const goPrev = () => {
-    pauseAndResumeLater(1500);
-    setTransitionEnabled(true);
-    setTrackIndex((prev) => (prev <= 0 ? count - 1 : prev - 1));
+    if (href.startsWith('#')) {
+      e.preventDefault();
+      const target =
+        document.getElementById(href.slice(1)) ||
+        document.getElementById('new-arrivals') ||
+        document.getElementById('products');
+      target?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
   };
 
   return (
     <section
-      aria-label="Featured Promotions"
-      onMouseEnter={() => {
-        if (resumeTimerRef.current) window.clearTimeout(resumeTimerRef.current);
-        setPaused(true);
+      aria-label="Featured Store Banners"
+      onPointerEnter={(e) => {
+        if (e.pointerType !== 'mouse') return;
+        if (Date.now() - lastTouchTsRef.current < 900) return;
+        clearResumeTimer();
+        interactionPausedRef.current = true;
       }}
-      onMouseLeave={() => pauseAndResumeLater(1500)}
+      onPointerLeave={(e) => {
+        if (e.pointerType !== 'mouse') return;
+        scheduleResume(1500);
+      }}
       onTouchStart={(e) => {
-        if (resumeTimerRef.current) window.clearTimeout(resumeTimerRef.current);
-        setPaused(true);
+        lastTouchTsRef.current = Date.now();
+        // Safety fallback resume timer in case touchend is swallowed by OS scroll
+        scheduleResume(3500);
         didSwipeRef.current = false;
         const t = e.touches[0];
         if (t) touchStartRef.current = { x: t.clientX, y: t.clientY };
       }}
       onTouchEnd={(e) => {
+        lastTouchTsRef.current = Date.now();
         const start = touchStartRef.current;
         touchStartRef.current = null;
         if (start && count > 1) {
@@ -114,135 +162,100 @@ export function HeroCarousel({ banners }: { banners: HeroBanner[] }) {
           const dy = t.clientY - start.y;
           if (Math.abs(dx) > 40 && Math.abs(dx) > Math.abs(dy)) {
             didSwipeRef.current = true;
-            if (dx < 0) goNext();
-            else goPrev();
-            return;
+            if (dx < 0) stepNext();
+            else stepPrev();
           }
         }
-        pauseAndResumeLater(1500);
+        scheduleResume(1500);
       }}
-      className="relative"
+      className="w-full max-w-[1280px] mx-auto"
     >
       <h1 className="sr-only">
         Chennai Gadgets — Smart Living Starts Here. Best Gadgets. Best Prices.
       </h1>
 
-      <div className="relative overflow-hidden rounded-2xl border border-slate-100 bg-white shadow-sm">
+      {/* Fixed 2:1 Frame: full image visible, identical edges across all 4 slides */}
+      <div className="relative w-full aspect-[2/1] overflow-hidden rounded-[14px] md:rounded-[20px] shadow-md bg-rg-blush touch-pan-y">
         <div
           onTransitionEnd={handleTransitionEnd}
-          className={`flex ${
+          className={`flex w-full h-full ${
             transitionEnabled
-              ? 'transition-transform duration-500 ease-out'
+              ? 'transition-transform duration-[600ms] ease-in-out'
               : ''
           }`}
           style={{ transform: `translateX(-${trackIndex * 100}%)` }}
         >
-          {trackSlides.map((slide, idx) => {
-            const isArtworkBanner =
-              slide.bg_gradient === 'artwork' ||
-              slide.image_url.includes('/images/banners/');
-            const isContainVisual =
-              slide.bg_gradient === 'contain' ||
-              /features|views|infographic|collage/i.test(slide.image_url);
+          {trackItems.map((slide, idx) => {
+            const realIdx = isLooping ? (idx - 1 + count) % count : idx;
+            const slideAsset = getHeroSlideAsset(slide.image_url);
+            const isFirstRealSlide =
+              realIdx === 0 && (!isLooping || idx === 1);
+            const href = slide.cta_href?.trim() || DEFAULT_HERO_TARGET;
+            const altText = slideAsset?.alt || slide.title;
 
-            return (
-              <div key={`${slide.id}-${idx}`} className="min-w-full shrink-0">
-                {isArtworkBanner ? (
-                  <Link
-                    href={slide.cta_href || '/shop'}
-                    onClick={(e) => {
-                      if (didSwipeRef.current) {
-                        e.preventDefault();
-                        didSwipeRef.current = false;
-                      }
-                    }}
-                    aria-label={`${slide.title} — ${slide.cta_text || 'Shop Now'}`}
-                    className="block relative aspect-[2/1] w-full bg-[#0A2558]"
-                  >
-                    <Image
-                      src={slide.image_url}
-                      alt={slide.title}
-                      fill
-                      priority={idx === 0}
-                      quality={85}
-                      sizes="(max-width: 768px) 100vw, 1280px"
-                      className="object-cover"
-                    />
-                  </Link>
-                ) : (
-                  <Link
-                    href={slide.cta_href || '/shop'}
-                    onClick={(e) => {
-                      if (didSwipeRef.current) {
-                        e.preventDefault();
-                        didSwipeRef.current = false;
-                      }
-                    }}
-                    className={`relative block overflow-hidden bg-gradient-to-br ${
-                      slide.bg_gradient ||
-                      'from-[#EAF3FF] via-[#DCEBFF] to-[#C8DFFF]'
-                    } p-4 sm:p-8 lg:p-10`}
-                  >
-                    <div className="grid grid-cols-1 md:grid-cols-12 gap-4 sm:gap-6 items-center">
-                      <div className="md:col-span-6 space-y-2.5 sm:space-y-4 z-10">
-                        <span className="inline-block px-3 py-1 rounded-full bg-white/85 text-[#0D5BC6] text-[11px] font-extrabold uppercase tracking-wider">
-                          Extra 25% OFF on Prepaid Orders
-                        </span>
-                        <h2 className="text-xl sm:text-3xl lg:text-4xl font-extrabold text-[#0A2558] tracking-tight leading-[1.15]">
-                          {slide.title}
-                        </h2>
-                        {slide.subtitle && (
-                          <p className="text-xs sm:text-base font-semibold text-[#0A2558]/85 max-w-lg">
-                            {slide.subtitle}
-                          </p>
-                        )}
-                        <span className="inline-flex items-center gap-2 rounded-full bg-[#0D3878] text-white text-xs sm:text-sm font-bold px-5 py-2.5 shadow-sm">
-                          <span>{slide.cta_text || 'Shop Now'}</span>
-                          <ArrowRight className="w-4 h-4" />
-                        </span>
-                      </div>
+            const imageEl = (
+              <Image
+                src={slide.image_url}
+                alt={altText}
+                fill
+                loader={slideAsset ? heroSlideLoader : undefined}
+                sizes="(max-width: 767px) calc(100vw - 24px), 1280px"
+                quality={90}
+                priority={isFirstRealSlide}
+                fetchPriority={isFirstRealSlide ? 'high' : undefined}
+                loading={isFirstRealSlide ? undefined : 'lazy'}
+                placeholder={slideAsset?.blurDataURL ? 'blur' : 'empty'}
+                blurDataURL={slideAsset?.blurDataURL}
+                className="w-full h-full object-contain object-center"
+              />
+            );
 
-                      <div className="md:col-span-6">
-                        <div className="relative aspect-[4/3] sm:aspect-video w-full overflow-hidden rounded-xl bg-white">
-                          <Image
-                            src={slide.image_url}
-                            alt={slide.title}
-                            fill
-                            priority={idx === 0}
-                            quality={85}
-                            sizes="(max-width: 768px) 100vw, 640px"
-                            className={
-                              isContainVisual
-                                ? 'object-contain p-2'
-                                : 'object-cover object-center'
-                            }
-                          />
-                        </div>
-                      </div>
-                    </div>
-                  </Link>
-                )}
-              </div>
+            return href.startsWith('#') ? (
+              <a
+                key={`${slide.id}-${idx}`}
+                href={href}
+                onClick={(e) => handleSlideClick(e, href)}
+                aria-label={altText}
+                className="relative min-w-full w-full h-full aspect-[2/1] shrink-0 block"
+              >
+                {imageEl}
+              </a>
+            ) : (
+              <Link
+                key={`${slide.id}-${idx}`}
+                href={href}
+                onClick={(e) => handleSlideClick(e, href)}
+                aria-label={altText}
+                className="relative min-w-full w-full h-full aspect-[2/1] shrink-0 block"
+              >
+                {imageEl}
+              </Link>
             );
           })}
         </div>
 
-        {/* Desktop Prev/Next Arrows */}
-        {count > 1 && (
+        {/* Desktop Semi-Transparent Edge Arrows (44px tap target, hidden on mobile) */}
+        {isLooping && (
           <>
             <button
               type="button"
-              onClick={goPrev}
-              aria-label="Previous slide"
-              className="hidden sm:flex absolute left-3 top-1/2 -translate-y-1/2 w-9 h-9 rounded-full bg-white/90 hover:bg-white text-[#0A2558] items-center justify-center shadow z-10"
+              onClick={() => {
+                scheduleResume(1500);
+                stepPrev();
+              }}
+              aria-label="Previous banner"
+              className="hidden md:flex absolute left-2.5 top-1/2 -translate-y-1/2 w-11 h-11 rounded-full bg-white/55 hover:bg-white/85 backdrop-blur-xs text-rg-rosewood border border-white/50 items-center justify-center shadow-sm z-10 transition-colors"
             >
               <ChevronLeft className="w-5 h-5" />
             </button>
             <button
               type="button"
-              onClick={goNext}
-              aria-label="Next slide"
-              className="hidden sm:flex absolute right-3 top-1/2 -translate-y-1/2 w-9 h-9 rounded-full bg-white/90 hover:bg-white text-[#0A2558] items-center justify-center shadow z-10"
+              onClick={() => {
+                scheduleResume(1500);
+                stepNext();
+              }}
+              aria-label="Next banner"
+              className="hidden md:flex absolute right-2.5 top-1/2 -translate-y-1/2 w-11 h-11 rounded-full bg-white/55 hover:bg-white/85 backdrop-blur-xs text-rg-rosewood border border-white/50 items-center justify-center shadow-sm z-10 transition-colors"
             >
               <ChevronRight className="w-5 h-5" />
             </button>
@@ -250,22 +263,51 @@ export function HeroCarousel({ banners }: { banners: HeroBanner[] }) {
         )}
       </div>
 
-      {/* Dot Indicators Below Slider */}
+      {/* Dots & Pause/Play Accessibility Control Below Frame */}
       {count > 1 && (
-        <div className="mt-3 flex items-center justify-center gap-2">
-          {banners.map((slide, idx) => (
-            <button
-              key={`dot-${slide.id}-${idx}`}
-              type="button"
-              onClick={() => goTo(idx)}
-              aria-label={`Go to slide ${idx + 1}`}
-              className={`h-2 rounded-full transition-all ${
-                idx === activeDot
-                  ? 'w-6 bg-[#0D5BC6]'
-                  : 'w-2 bg-[#0D5BC6]/30 hover:bg-[#0D5BC6]/50'
-              }`}
-            />
-          ))}
+        <div
+          className="mt-3 flex items-center justify-center gap-2.5"
+          aria-label="Hero banner controls"
+        >
+          <div className="flex items-center gap-2" aria-label="Slide indicators">
+            {banners.map((slide, idx) => (
+              <button
+                key={`dot-${slide.id}-${idx}`}
+                type="button"
+                onClick={() => {
+                  scheduleResume(1500);
+                  goTo(idx);
+                }}
+                aria-label={`Go to banner ${idx + 1}`}
+                aria-current={idx === activeIndex ? 'true' : undefined}
+                className={`h-2.5 rounded-full transition-all ${
+                  idx === activeIndex
+                    ? 'w-7 bg-rg-accent'
+                    : 'w-2.5 bg-rg-accent/30 hover:bg-rg-accent/55'
+                }`}
+              />
+            ))}
+          </div>
+
+          <button
+            type="button"
+            onClick={() => {
+              clearResumeTimer();
+              interactionPausedRef.current = false;
+              setUserPaused((p) => !p);
+            }}
+            aria-label={
+              userPaused ? 'Play hero slideshow' : 'Pause hero slideshow'
+            }
+            title={userPaused ? 'Play' : 'Pause'}
+            className="inline-flex items-center justify-center w-7 h-7 rounded-full border border-rg-border bg-white text-rg-rosewood hover:bg-rg-tile transition-colors"
+          >
+            {userPaused ? (
+              <Play className="w-3 h-3 fill-current" />
+            ) : (
+              <Pause className="w-3 h-3" />
+            )}
+          </button>
         </div>
       )}
     </section>

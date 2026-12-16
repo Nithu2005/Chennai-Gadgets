@@ -16,23 +16,23 @@ export async function PolicyPageView({
   const content = customText || getDefaultPolicyContent(slug, settings);
 
   return (
-    <div className="min-h-screen flex flex-col bg-white">
+    <div className="min-h-screen flex flex-col bg-rg-blush text-rg-rosewood">
       <StoreHeader announcements={settings.announcements} />
 
       <main className="flex-1 max-w-4xl w-full mx-auto px-4 sm:px-6 py-8 sm:py-12 space-y-6">
-        <nav className="text-xs sm:text-sm text-slate-500 flex items-center gap-2">
-          <Link href="/" className="font-semibold text-[#0D5BC6] hover:underline">
+        <nav className="text-xs sm:text-sm text-rg-muted flex items-center gap-2">
+          <Link href="/" className="font-semibold text-rg-accent hover:underline">
             Home
           </Link>
           <span>/</span>
-          <span className="text-[#0A2558] font-medium">{title}</span>
+          <span className="text-rg-rosewood font-medium">{title}</span>
         </nav>
 
-        <article className="rounded-2xl border border-slate-100 bg-[#F9FBFF] p-6 sm:p-8 space-y-4">
-          <h1 className="text-2xl sm:text-3xl font-extrabold text-[#0A2558]">
+        <article className="rounded-2xl border border-rg-border bg-white p-6 sm:p-8 space-y-4 shadow-xs">
+          <h1 className="font-heading text-2xl sm:text-3xl font-bold text-rg-rosewood">
             {title}
           </h1>
-          <div className="text-sm sm:text-base text-[#0A2558]/90 leading-relaxed whitespace-pre-line">
+          <div className="text-sm sm:text-base text-rg-rosewood/90 leading-relaxed whitespace-pre-line">
             {content}
           </div>
         </article>

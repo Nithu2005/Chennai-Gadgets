@@ -203,7 +203,7 @@ export function CheckoutClient({ settings }: { settings: StoreSettings }) {
           email: email || undefined,
           contact: phone,
         },
-        theme: { color: '#0D5BC6' },
+        theme: { color: '#8C4650' },
         handler: async (response: {
           razorpay_order_id: string;
           razorpay_payment_id: string;
@@ -271,23 +271,23 @@ export function CheckoutClient({ settings }: { settings: StoreSettings }) {
   };
 
   return (
-    <div className="min-h-screen flex flex-col bg-white">
+    <div className="min-h-screen flex flex-col bg-rg-blush text-rg-rosewood">
       <StoreHeader announcements={settings.announcements} />
 
       <main className="flex-1 w-full max-w-6xl mx-auto px-4 sm:px-6 py-6 sm:py-10">
-        <h1 className="text-2xl sm:text-3xl font-extrabold text-[#0A2558] mb-6">
+        <h1 className="font-heading text-2xl sm:text-3xl font-bold text-rg-rosewood mb-6">
           Secure Checkout
         </h1>
 
         {!isHydrated ? (
-          <div className="h-64 rounded-2xl bg-slate-100 animate-pulse" />
+          <div className="h-64 rounded-2xl bg-rg-tile animate-pulse" />
         ) : items.length === 0 ? (
-          <div className="rounded-2xl border border-slate-100 bg-[#F7FAFF] p-10 text-center space-y-3">
-            <ShoppingBag className="w-12 h-12 text-[#0D5BC6] mx-auto" />
-            <p className="text-lg font-bold text-[#0A2558]">Your cart is empty</p>
+          <div className="rounded-2xl border border-rg-border bg-white p-10 text-center space-y-3">
+            <ShoppingBag className="w-12 h-12 text-rg-accent mx-auto" />
+            <p className="text-lg font-bold text-rg-rosewood">Your cart is empty</p>
             <Link
               href="/shop"
-              className="inline-block px-6 py-2.5 rounded-xl bg-[#0D5BC6] text-white text-sm font-bold"
+              className="inline-block px-6 py-2.5 rounded-xl bg-rg-primary hover:bg-rg-primary-hover text-white text-sm font-bold"
             >
               Browse Gadgets
             </Link>
@@ -309,14 +309,14 @@ export function CheckoutClient({ settings }: { settings: StoreSettings }) {
                 </div>
               )}
 
-              <section className="rounded-2xl border border-slate-200 p-5 sm:p-6 space-y-4">
-                <h2 className="text-lg font-extrabold text-[#0A2558]">
+              <section className="rounded-2xl border border-rg-border bg-white p-5 sm:p-6 space-y-4 shadow-xs">
+                <h2 className="font-heading text-lg font-bold text-rg-rosewood">
                   1. Delivery Details
                 </h2>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                   <div>
-                    <label className="block text-xs font-bold text-[#0A2558] mb-1">
+                    <label className="block text-xs font-bold text-rg-rosewood mb-1">
                       Full Name *
                     </label>
                     <input
@@ -325,11 +325,11 @@ export function CheckoutClient({ settings }: { settings: StoreSettings }) {
                       value={name}
                       onChange={(e) => setName(e.target.value)}
                       placeholder="Karthik Kumar"
-                      className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm"
+                      className="w-full px-3.5 py-2.5 rounded-xl border border-rg-border bg-white text-sm text-rg-rosewood"
                     />
                   </div>
                   <div>
-                    <label className="block text-xs font-bold text-[#0A2558] mb-1">
+                    <label className="block text-xs font-bold text-rg-rosewood mb-1">
                       Mobile / WhatsApp Number *
                     </label>
                     <input
@@ -341,13 +341,13 @@ export function CheckoutClient({ settings }: { settings: StoreSettings }) {
                         setPhone(e.target.value.replace(/\D/g, '').slice(0, 10))
                       }
                       placeholder="9876543210"
-                      className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm"
+                      className="w-full px-3.5 py-2.5 rounded-xl border border-rg-border bg-white text-sm text-rg-rosewood"
                     />
                   </div>
                 </div>
 
                 <div>
-                  <label className="block text-xs font-bold text-[#0A2558] mb-1">
+                  <label className="block text-xs font-bold text-rg-rosewood mb-1">
                     Email (optional, for payment receipt)
                   </label>
                   <input
@@ -355,12 +355,12 @@ export function CheckoutClient({ settings }: { settings: StoreSettings }) {
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
                     placeholder="you@example.com"
-                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm"
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-rg-border bg-white text-sm text-rg-rosewood"
                   />
                 </div>
 
                 <div>
-                  <label className="block text-xs font-bold text-[#0A2558] mb-1">
+                  <label className="block text-xs font-bold text-rg-rosewood mb-1">
                     Full Delivery Address *
                   </label>
                   <textarea
@@ -369,13 +369,13 @@ export function CheckoutClient({ settings }: { settings: StoreSettings }) {
                     value={address}
                     onChange={(e) => setAddress(e.target.value)}
                     placeholder="Flat / House No, Street, Landmark"
-                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm"
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-rg-border bg-white text-sm text-rg-rosewood"
                   />
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
                   <div>
-                    <label className="block text-xs font-bold text-[#0A2558] mb-1">
+                    <label className="block text-xs font-bold text-rg-rosewood mb-1">
                       Pincode *
                     </label>
                     <input
@@ -388,11 +388,11 @@ export function CheckoutClient({ settings }: { settings: StoreSettings }) {
                         setPincode(e.target.value.replace(/\D/g, '').slice(0, 6))
                       }
                       placeholder="600078"
-                      className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm"
+                      className="w-full px-3.5 py-2.5 rounded-xl border border-rg-border bg-white text-sm text-rg-rosewood"
                     />
                   </div>
                   <div>
-                    <label className="block text-xs font-bold text-[#0A2558] mb-1">
+                    <label className="block text-xs font-bold text-rg-rosewood mb-1">
                       City *
                     </label>
                     <input
@@ -401,11 +401,11 @@ export function CheckoutClient({ settings }: { settings: StoreSettings }) {
                       value={city}
                       onChange={(e) => setCity(e.target.value)}
                       placeholder="Chennai"
-                      className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm"
+                      className="w-full px-3.5 py-2.5 rounded-xl border border-rg-border bg-white text-sm text-rg-rosewood"
                     />
                   </div>
                   <div>
-                    <label className="block text-xs font-bold text-[#0A2558] mb-1">
+                    <label className="block text-xs font-bold text-rg-rosewood mb-1">
                       State *
                     </label>
                     <input
@@ -414,7 +414,7 @@ export function CheckoutClient({ settings }: { settings: StoreSettings }) {
                       value={stateName}
                       onChange={(e) => setStateName(e.target.value)}
                       placeholder="Tamil Nadu"
-                      className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm"
+                      className="w-full px-3.5 py-2.5 rounded-xl border border-rg-border bg-white text-sm text-rg-rosewood"
                     />
                   </div>
                 </div>
@@ -426,12 +426,12 @@ export function CheckoutClient({ settings }: { settings: StoreSettings }) {
                 )}
 
                 {/* DPDP Explicit Unticked Consent Checkbox */}
-                <label className="flex items-start gap-2.5 pt-2 text-xs text-slate-600 cursor-pointer">
+                <label className="flex items-start gap-2.5 pt-2 text-xs text-rg-muted-on-white cursor-pointer">
                   <input
                     type="checkbox"
                     checked={marketingConsent}
                     onChange={(e) => setMarketingConsent(e.target.checked)}
-                    className="mt-0.5 rounded border-slate-300"
+                    className="mt-0.5 rounded border-rg-border accent-rg-accent"
                   />
                   <span>
                     Send me offers and updates on WhatsApp (optional — you can opt out anytime).
@@ -439,16 +439,16 @@ export function CheckoutClient({ settings }: { settings: StoreSettings }) {
                 </label>
               </section>
 
-              <section className="rounded-2xl border border-slate-200 p-5 sm:p-6 space-y-3.5">
-                <h2 className="text-lg font-extrabold text-[#0A2558]">
+              <section className="rounded-2xl border border-rg-border bg-white p-5 sm:p-6 space-y-3.5 shadow-xs">
+                <h2 className="font-heading text-lg font-bold text-rg-rosewood">
                   2. Payment Method
                 </h2>
 
                 <label
                   className={`flex items-start gap-3 rounded-2xl border-2 p-4 cursor-pointer transition-colors ${
                     paymentMethod === 'prepaid'
-                      ? 'border-[#0D5BC6] bg-[#EEF4FF]/60'
-                      : 'border-slate-200'
+                      ? 'border-rg-accent bg-rg-tile/60'
+                      : 'border-rg-border'
                   }`}
                 >
                   <input
@@ -456,18 +456,18 @@ export function CheckoutClient({ settings }: { settings: StoreSettings }) {
                     name="paymentMethod"
                     checked={paymentMethod === 'prepaid'}
                     onChange={() => setPaymentMethod('prepaid')}
-                    className="mt-1"
+                    className="mt-1 accent-rg-accent"
                   />
                   <div className="flex-1">
                     <div className="flex items-center gap-2 flex-wrap">
-                      <span className="text-sm font-extrabold text-[#0A2558]">
+                      <span className="text-sm font-extrabold text-rg-rosewood">
                         Prepaid (UPI, Cards, Netbanking, Wallets)
                       </span>
                       <span className="px-2 py-0.5 rounded-full bg-emerald-600 text-white text-[10px] font-bold">
                         {settings.prepaid_discount_percent}% OFF
                       </span>
                     </div>
-                    <p className="text-xs text-slate-600 mt-0.5">
+                    <p className="text-xs text-rg-muted-on-white mt-0.5">
                       Powered by Razorpay. Extra {settings.prepaid_discount_percent}% discount applied automatically!
                     </p>
                   </div>
@@ -476,8 +476,8 @@ export function CheckoutClient({ settings }: { settings: StoreSettings }) {
                 <label
                   className={`flex items-start gap-3 rounded-2xl border-2 p-4 cursor-pointer transition-colors ${
                     paymentMethod === 'whatsapp_cod'
-                      ? 'border-[#25D366] bg-emerald-50/40'
-                      : 'border-slate-200'
+                      ? 'border-rg-wa bg-emerald-50/40'
+                      : 'border-rg-border'
                   }`}
                 >
                   <input
@@ -485,13 +485,13 @@ export function CheckoutClient({ settings }: { settings: StoreSettings }) {
                     name="paymentMethod"
                     checked={paymentMethod === 'whatsapp_cod'}
                     onChange={() => setPaymentMethod('whatsapp_cod')}
-                    className="mt-1"
+                    className="mt-1 accent-rg-wa"
                   />
                   <div>
-                    <span className="text-sm font-extrabold text-[#0A2558]">
+                    <span className="text-sm font-extrabold text-rg-rosewood">
                       Order on WhatsApp / COD
                     </span>
-                    <p className="text-xs text-slate-600 mt-0.5">
+                    <p className="text-xs text-rg-muted-on-white mt-0.5">
                       Send your order directly on WhatsApp (no prepaid discount).
                     </p>
                   </div>
@@ -500,13 +500,13 @@ export function CheckoutClient({ settings }: { settings: StoreSettings }) {
             </div>
 
             {/* Right: Order Summary */}
-            <aside className="lg:col-span-5 rounded-2xl border border-slate-200 bg-[#F7FAFF] p-5 sm:p-6 space-y-4 sticky top-28">
-              <h2 className="text-lg font-extrabold text-[#0A2558]">Order Summary</h2>
+            <aside className="lg:col-span-5 rounded-2xl border border-rg-border bg-white p-5 sm:p-6 space-y-4 sticky top-28 shadow-xs">
+              <h2 className="font-heading text-lg font-bold text-rg-rosewood">Order Summary</h2>
 
               <div className="space-y-2.5 max-h-56 overflow-y-auto pr-1">
                 {items.map(({ product, quantity }) => (
                   <div key={product.id} className="flex items-center gap-3">
-                    <div className="relative w-12 h-12 rounded-lg bg-white border border-slate-100 shrink-0 p-1">
+                    <div className="relative w-12 h-12 rounded-lg bg-white border border-rg-border/60 shrink-0 p-1">
                       <Image
                         src={product.image_url}
                         alt={product.name}
@@ -516,14 +516,14 @@ export function CheckoutClient({ settings }: { settings: StoreSettings }) {
                       />
                     </div>
                     <div className="min-w-0 flex-1">
-                      <p className="text-xs font-bold text-[#0A2558] truncate">
+                      <p className="text-xs font-bold text-rg-rosewood truncate">
                         {product.name}
                       </p>
-                      <p className="text-[11px] text-slate-500">
+                      <p className="text-[11px] text-rg-muted-on-white">
                         Qty: {quantity} × {formatINR(product.price)}
                       </p>
                     </div>
-                    <span className="text-xs font-bold text-[#0A2558]">
+                    <span className="text-xs font-bold text-rg-rosewood">
                       {formatINR(product.price * quantity)}
                     </span>
                   </div>
@@ -531,21 +531,21 @@ export function CheckoutClient({ settings }: { settings: StoreSettings }) {
               </div>
 
               {/* Coupon */}
-              <div className="flex gap-2 pt-2 border-t border-slate-200">
+              <div className="flex gap-2 pt-2 border-t border-rg-border">
                 <div className="relative flex-1">
-                  <Tag className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                  <Tag className="w-3.5 h-3.5 text-rg-muted-on-white absolute left-3 top-1/2 -translate-y-1/2" />
                   <input
                     type="text"
                     value={couponCode}
                     onChange={(e) => setCouponCode(e.target.value.toUpperCase())}
                     placeholder="Coupon code"
-                    className="w-full pl-8 pr-3 py-2 rounded-xl border border-slate-200 bg-white text-xs uppercase"
+                    className="w-full pl-8 pr-3 py-2 rounded-xl border border-rg-border bg-rg-blush/50 text-xs text-rg-rosewood uppercase"
                   />
                 </div>
                 <button
                   type="button"
                   onClick={handleApplyCoupon}
-                  className="px-4 py-2 rounded-xl bg-[#0A2558] text-white text-xs font-bold"
+                  className="px-4 py-2 rounded-xl bg-rg-primary hover:bg-rg-primary-hover text-white text-xs font-bold"
                 >
                   Apply
                 </button>
@@ -554,8 +554,8 @@ export function CheckoutClient({ settings }: { settings: StoreSettings }) {
                 <p className="text-xs font-medium text-emerald-700">{couponFeedback}</p>
               )}
 
-              <div className="space-y-2 text-sm border-t border-b border-slate-200 py-3">
-                <div className="flex justify-between text-slate-600">
+              <div className="space-y-2 text-sm border-t border-b border-rg-border py-3">
+                <div className="flex justify-between text-rg-muted-on-white">
                   <span>Subtotal</span>
                   <span>{formatINR(totals.subtotal)}</span>
                 </div>
@@ -571,7 +571,7 @@ export function CheckoutClient({ settings }: { settings: StoreSettings }) {
                     <span>-{formatINR(totals.prepaidDiscount)}</span>
                   </div>
                 )}
-                <div className="flex justify-between text-slate-600">
+                <div className="flex justify-between text-rg-muted-on-white">
                   <span>Shipping</span>
                   <span>
                     {totals.shippingCharge === 0
@@ -591,8 +591,8 @@ export function CheckoutClient({ settings }: { settings: StoreSettings }) {
               )}
 
               <div className="flex justify-between items-center">
-                <span className="text-base font-bold text-[#0A2558]">Total Payable</span>
-                <span className="text-2xl font-extrabold text-[#0D5BC6]">
+                <span className="text-base font-bold text-rg-rosewood">Total Payable</span>
+                <span className="text-2xl font-extrabold text-rg-accent">
                   {formatINR(totals.total)}
                 </span>
               </div>
@@ -601,7 +601,7 @@ export function CheckoutClient({ settings }: { settings: StoreSettings }) {
                 <button
                   type="submit"
                   disabled={submitting}
-                  className="w-full inline-flex items-center justify-center gap-2 py-3.5 px-5 rounded-xl bg-[#0D5BC6] hover:bg-[#0A4AA3] disabled:opacity-60 text-white font-bold text-base shadow-sm"
+                  className="w-full inline-flex items-center justify-center gap-2 py-3.5 px-5 rounded-xl bg-rg-primary hover:bg-rg-primary-hover disabled:opacity-60 text-white font-bold text-base shadow-sm"
                 >
                   {submitting ? (
                     <Loader2 className="w-5 h-5 animate-spin" />
@@ -621,7 +621,7 @@ export function CheckoutClient({ settings }: { settings: StoreSettings }) {
                     target={isMobile ? undefined : '_blank'}
                     rel={isMobile ? undefined : 'noopener noreferrer'}
                     onClick={handleWhatsAppBeacon}
-                    className="w-full inline-flex items-center justify-center gap-2 py-3.5 px-5 rounded-xl bg-[#25D366] hover:bg-[#1EBE5D] text-white font-bold text-base shadow-sm"
+                    className="w-full inline-flex items-center justify-center gap-2 py-3.5 px-5 rounded-xl bg-rg-wa hover:bg-rg-wa-hover text-white font-bold text-base shadow-sm"
                   >
                     <WhatsAppIcon className="w-5 h-5" />
                     <span>Order on WhatsApp ({formatINR(totals.total)})</span>
@@ -630,7 +630,7 @@ export function CheckoutClient({ settings }: { settings: StoreSettings }) {
                 </div>
               )}
 
-              <p className="flex items-center justify-center gap-1.5 text-[11px] text-slate-500">
+              <p className="flex items-center justify-center gap-1.5 text-[11px] text-rg-muted-on-white">
                 <Lock className="w-3.5 h-3.5 text-emerald-600" />
                 <span>256-bit SSL encrypted checkout</span>
               </p>

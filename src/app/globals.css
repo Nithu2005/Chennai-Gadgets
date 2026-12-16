@@ -2,14 +2,58 @@
 @tailwind components;
 @tailwind utilities;
 
+:root {
+  color-scheme: light;
+  --rg-blush: #FDF3EE;
+  --rg-surface: #FFFFFF;
+  --rg-rosewood: #4A2A2A;
+  --rg-muted: #8A6A64;
+  --rg-muted-blush: #6E4E49;
+  --rg-border: #F0D5CB;
+  --rg-accent: #A24F5A;
+  --rg-primary: #8C4650;
+  --rg-primary-hover: #753841;
+  --rg-tile: #FBE6DD;
+  --rg-hero-from: #FDEEE6;
+  --rg-hero-to: #F1C3B2;
+  --rg-footer-link: #FFE3D6;
+  --rg-shine-light: #E8B4A0;
+  --rg-shine-deep: #B76E79;
+  --rg-wa: #1FAA59;
+  --rg-wa-hover: #18914B;
+  --rg-badge: #E23B3B;
+}
+
 html {
   scroll-behavior: smooth;
+  color-scheme: light only;
 }
 
 body {
-  background-color: #ffffff;
-  color: #0a2558;
+  background-color: var(--rg-blush);
+  color: var(--rg-rosewood);
+  font-family: var(--font-poppins), system-ui, -apple-system, sans-serif;
   -webkit-font-smoothing: antialiased;
+}
+
+h1,
+h2,
+h3,
+.font-heading {
+  font-family: var(--font-playfair), Georgia, serif;
+}
+
+.rg-shine-bar {
+  background: linear-gradient(
+    90deg,
+    var(--rg-shine-light) 0%,
+    var(--rg-shine-deep) 50%,
+    var(--rg-shine-light) 100%
+  );
+}
+
+.rg-hero-gradient {
+  background: linear-gradient(135deg, var(--rg-hero-from) 0%, var(--rg-hero-to) 100%);
 }
 
 .no-scrollbar::-webkit-scrollbar {

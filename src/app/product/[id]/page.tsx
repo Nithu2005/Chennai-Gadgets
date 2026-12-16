@@ -48,15 +48,15 @@ export default async function ProductPage({ params }: ProductPageProps) {
 
   if (error || !product) {
     return (
-      <div className="min-h-screen flex items-center justify-center p-6 text-center">
-        <div className="max-w-md rounded-2xl border border-red-100 bg-red-50 p-6">
-          <h1 className="text-lg font-bold text-[#0A2558]">Unable to load product</h1>
-          <p className="text-sm text-slate-600 mt-1">
+      <div className="min-h-screen flex items-center justify-center p-6 text-center bg-rg-blush">
+        <div className="max-w-md rounded-2xl border border-rg-border bg-white p-6">
+          <h1 className="font-heading text-lg font-bold text-rg-rosewood">Unable to load product</h1>
+          <p className="text-sm text-rg-muted-on-white mt-1">
             {error ?? 'Please try refreshing the page.'}
           </p>
           <a
             href="/"
-            className="inline-block mt-4 px-5 py-2.5 rounded-xl bg-[#0D5BC6] text-white text-sm font-semibold"
+            className="inline-block mt-4 px-5 py-2.5 rounded-xl bg-rg-primary text-white text-sm font-semibold"
           >
             Back to Store
           </a>

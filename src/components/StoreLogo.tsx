@@ -5,8 +5,8 @@ import { SITE_CONFIG } from '@/lib/siteConfig';
 type LogoSize = 'header' | 'compact' | 'footer' | 'login';
 
 /**
- * Official round badge logo for Chennai Gadgets.
- * Always rendered on a clean white background so edges stay sharp.
+ * Official round badge logo for Chennai Gadgets with a subtle rose-gold ring
+ * on a crisp white circular surface.
  */
 export function StoreLogo({
   compact = false,
@@ -45,17 +45,19 @@ export function StoreLogo({
   const content = (
     <>
       <div
-        className={`relative ${imageBoxClass} rounded-full overflow-hidden bg-white shrink-0`}
+        className={`relative ${imageBoxClass} rounded-full p-[2px] bg-gradient-to-br from-rg-shine-light via-rg-shine-deep to-rg-shine-light shadow-xs shrink-0`}
       >
-        <Image
-          src={imgSrc}
-          alt={`${SITE_CONFIG.name} logo`}
-          fill
-          priority={priority}
-          quality={95}
-          sizes={imgSizes}
-          className="object-contain"
-        />
+        <div className="relative w-full h-full rounded-full overflow-hidden bg-white">
+          <Image
+            src={imgSrc}
+            alt={`${SITE_CONFIG.name} logo`}
+            fill
+            priority={priority}
+            quality={95}
+            sizes={imgSizes}
+            className="object-contain"
+          />
+        </div>
       </div>
 
       {showText && resolvedSize !== 'login' && (
@@ -67,10 +69,10 @@ export function StoreLogo({
           <span
             className={
               resolvedSize === 'footer'
-                ? 'text-lg sm:text-xl font-extrabold tracking-tight text-[#0A2558] leading-tight'
+                ? 'font-heading text-lg sm:text-xl font-bold tracking-tight text-rg-rosewood leading-tight'
                 : resolvedSize === 'compact'
-                  ? 'text-base font-extrabold tracking-tight text-[#0A2558] leading-tight'
-                  : 'text-[15px] min-[390px]:text-[17px] sm:text-[21px] font-extrabold tracking-tight text-[#0A2558] leading-tight whitespace-nowrap'
+                  ? 'font-heading text-base font-bold tracking-tight text-rg-rosewood leading-tight'
+                  : 'font-heading text-[15px] min-[390px]:text-[17px] sm:text-[21px] font-bold tracking-tight text-rg-rosewood leading-tight whitespace-nowrap'
             }
           >
             {SITE_CONFIG.name}
@@ -79,8 +81,8 @@ export function StoreLogo({
             <span
               className={
                 resolvedSize === 'footer'
-                  ? 'mt-0.5 text-[11px] italic font-medium text-[#0A2558]/80'
-                  : 'mt-0.5 text-[9.5px] sm:text-[11px] italic font-medium text-[#0A2558]/80 truncate'
+                  ? 'mt-0.5 text-[11px] italic font-medium text-rg-muted'
+                  : 'mt-0.5 text-[9.5px] sm:text-[11px] italic font-medium text-rg-muted truncate'
               }
             >
               {SITE_CONFIG.tagline}
@@ -91,10 +93,10 @@ export function StoreLogo({
 
       {showText && resolvedSize === 'login' && (
         <div className="flex flex-col items-center text-center leading-none">
-          <span className="text-xl font-extrabold tracking-tight text-[#0A2558]">
+          <span className="font-heading text-xl font-bold tracking-tight text-rg-rosewood">
             {SITE_CONFIG.name}
           </span>
-          <span className="mt-1 text-xs italic font-medium text-[#0A2558]/80">
+          <span className="mt-1 text-xs italic font-medium text-rg-muted">
             {SITE_CONFIG.tagline}
           </span>
         </div>

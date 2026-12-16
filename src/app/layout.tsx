@@ -1,4 +1,5 @@
-import type { Metadata } from 'next';
+import type { Metadata, Viewport } from 'next';
+import { Playfair_Display, Poppins } from 'next/font/google';
 import './globals.css';
 import { CartProvider } from '@/context/CartContext';
 import { StoreCustomerProvider } from '@/context/StoreCustomerContext';
@@ -6,6 +7,25 @@ import { CartDrawer } from '@/components/CartDrawer';
 import { FloatingWhatsAppButton } from '@/components/FloatingWhatsAppButton';
 import { OffersPopup } from '@/components/OffersPopup';
 import { SITE_CONFIG } from '@/lib/siteConfig';
+
+const playfair = Playfair_Display({
+  subsets: ['latin'],
+  weight: ['600', '700', '800'],
+  variable: '--font-playfair',
+  display: 'swap',
+});
+
+const poppins = Poppins({
+  subsets: ['latin'],
+  weight: ['400', '500', '600', '700', '800'],
+  variable: '--font-poppins',
+  display: 'swap',
+});
+
+export const viewport: Viewport = {
+  themeColor: '#FDF3EE',
+  colorScheme: 'light',
+};
 
 export const metadata: Metadata = {
   metadataBase: new URL(SITE_CONFIG.siteUrl),
@@ -84,11 +104,13 @@ export default function RootLayout({
   };
 
   return (
-    <html lang="en">
+    <html lang="en" className={`${playfair.variable} ${poppins.variable}`}>
       <head>
+        <meta name="color-scheme" content="light" />
+        <meta name="theme-color" content="#FDF3EE" />
         <link rel="preconnect" href="https://api.whatsapp.com" />
       </head>
-      <body className="font-sans min-h-screen flex flex-col bg-white text-[#0A2558]">
+      <body className="font-sans min-h-screen flex flex-col bg-rg-blush text-rg-rosewood">
         <script
           type="application/ld+json"
           dangerouslySetInnerHTML={{ __html: JSON.stringify(localBusinessJsonLd) }}

@@ -9,14 +9,14 @@ export function WhatsAppFallbackNote({
 }) {
   return (
     <p
-      className={`text-slate-500 text-center leading-tight ${
+      className={`text-rg-muted-on-white text-center leading-tight ${
         compact ? 'text-[10px]' : 'text-[11px] sm:text-xs'
       }`}
     >
       WhatsApp not opening?{' '}
       <a
         href={`tel:+${WHATSAPP_E164_NUMBER}`}
-        className="font-semibold text-[#0D5BC6] underline"
+        className="font-semibold text-rg-accent underline"
       >
         Call
       </a>{' '}
@@ -25,7 +25,7 @@ export function WhatsAppFallbackNote({
         href={webFallbackHref}
         target="_blank"
         rel="noopener noreferrer"
-        className="font-semibold text-[#0D5BC6] underline"
+        className="font-semibold text-rg-accent underline"
       >
         WhatsApp {WHATSAPP_DISPLAY_NUMBER}
       </a>

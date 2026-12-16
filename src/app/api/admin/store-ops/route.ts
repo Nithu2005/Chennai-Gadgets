@@ -106,7 +106,7 @@ export async function POST(request: Request) {
           bg_gradient:
             typeof payload.bg_gradient === 'string' && payload.bg_gradient.trim()
               ? payload.bg_gradient.trim()
-              : 'from-[#EAF3FF] via-[#DCEBFF] to-[#C8DFFF]',
+              : 'from-[#FDEEE6] via-[#F7D7CA] to-[#F1C3B2]',
           sort_order: Number(payload.sort_order) || 0,
           is_active: typeof payload.is_active === 'boolean' ? payload.is_active : true,
         };

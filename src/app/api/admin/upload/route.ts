@@ -44,14 +44,75 @@ export async function POST(request: Request) {
     );
   }
 
-  const ext = MIME_TO_EXT[file.type] ?? 'jpg';
-  const filePath = `products/${Date.now()}-${randomUUID()}.${ext}`;
-  const buffer = Buffer.from(await file.arrayBuffer());
+  const rawExt = MIME_TO_EXT[file.type] ?? 'jpg';
+  const kind = formData.get('kind');
+  let buffer: Buffer = Buffer.from(await file.arrayBuffer());
+  let contentType = file.type;
+  let ext = rawExt;
+  let originalWidth = 0;
+  let originalHeight = 0;
+
+  if (kind === 'hero') {
+    const { default: sharp } = await import('sharp');
+    const targetW = 1600;
+    const targetH = 800;
+    const meta = await sharp(buffer).metadata();
+    originalWidth = meta.width ?? 0;
+    originalHeight = meta.height ?? 0;
+    const srcRatio =
+      originalWidth > 0 && originalHeight > 0 ? originalWidth / originalHeight : 2;
+
+    if (Math.abs(srcRatio - 2) <= 0.04) {
+      buffer = await sharp(buffer)
+        .rotate()
+        .resize(targetW, targetH, {
+          fit: 'cover',
+          position: 'centre',
+          kernel: sharp.kernel.lanczos3,
+        })
+        .webp({ quality: 92 })
+        .toBuffer();
+    } else {
+      const overW = Math.round(targetW * 1.16);
+      const overH = Math.round(targetH * 1.16);
+      const extractLeft = Math.floor((overW - targetW) / 2);
+      const extractTop = Math.floor((overH - targetH) / 2);
+
+      const blurredBg = await sharp(buffer)
+        .rotate()
+        .resize(overW, overH, {
+          fit: 'cover',
+          position: 'centre',
+          kernel: sharp.kernel.lanczos3,
+        })
+        .blur(26)
+        .extract({ left: extractLeft, top: extractTop, width: targetW, height: targetH })
+        .toBuffer();
+
+      const fgBuf = await sharp(buffer)
+        .rotate()
+        .resize(targetW, targetH, {
+          fit: 'inside',
+          kernel: sharp.kernel.lanczos3,
+        })
+        .toBuffer();
+
+      buffer = await sharp(blurredBg)
+        .composite([{ input: fgBuf, gravity: 'center' }])
+        .webp({ quality: 92 })
+        .toBuffer();
+    }
+    contentType = 'image/webp';
+    ext = 'webp';
+  }
+
+  const folder = kind === 'hero' ? 'banners' : 'products';
+  const filePath = `${folder}/${Date.now()}-${randomUUID()}.${ext}`;
 
   const { error: uploadError } = await auth.supabase.storage
     .from(PRODUCT_IMAGE_BUCKET)
     .upload(filePath, buffer, {
-      contentType: file.type,
+      contentType,
       cacheControl: '31536000',
       upsert: false,
     });
@@ -67,7 +128,10 @@ export async function POST(request: Request) {
     data: { publicUrl },
   } = auth.supabase.storage.from(PRODUCT_IMAGE_BUCKET).getPublicUrl(filePath);
 
-  return NextResponse.json({ url: publicUrl }, { status: 201 });
+  return NextResponse.json(
+    { url: publicUrl, originalWidth, originalHeight },
+    { status: 201 }
+  );
 }
 
 export async function DELETE(request: Request) {

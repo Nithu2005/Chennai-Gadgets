@@ -13,7 +13,7 @@ export const DEFAULT_CATEGORY_IMAGES: Record<ProductCategory, string> = {
 
 /**
  * Displays the real studio category image (or owner-uploaded custom override)
- * so customers recognize every category at a glance without reading.
+ * framed cleanly in white with a soft rose-gold border.
  */
 export function CategoryVisual({
   category,
@@ -28,13 +28,13 @@ export function CategoryVisual({
 
   return (
     <div
-      className={`relative ${className} rounded-xl bg-white border border-[#DCEBFF] shadow-2xs overflow-hidden shrink-0`}
+      className={`relative ${className} rounded-xl bg-white border border-rg-border shadow-2xs overflow-hidden shrink-0`}
     >
       <Image
         src={imageSrc}
         alt={category}
         fill
-        quality={90}
+        quality={85}
         sizes="96px"
         className="object-contain p-1 transition-transform duration-200 group-hover:scale-105"
       />

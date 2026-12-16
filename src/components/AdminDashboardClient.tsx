@@ -37,7 +37,7 @@ import { CategoryVisual } from '@/components/CategoryIcons';
 import { StoreLogo, WhatsAppIcon } from '@/components/StoreLogo';
 import { MAX_PRODUCT_IMAGES } from '@/lib/constants';
 import { calculateDiscountPercent, formatINR } from '@/lib/format';
-import { compressImageFile } from '@/lib/image/compress';
+import { compressImageFile, processHeroBannerFile } from '@/lib/image/compress';
 import { POLICY_PAGES, type PolicySlug } from '@/lib/policies';
 import {
   PRODUCT_CATEGORIES,
@@ -181,8 +181,10 @@ export function AdminDashboardClient({
   const [bannerTitle, setBannerTitle] = useState('');
   const [bannerSubtitle, setBannerSubtitle] = useState('');
   const [bannerCta, setBannerCta] = useState('Shop Now');
-  const [bannerHref, setBannerHref] = useState('/shop');
+  const [bannerHref, setBannerHref] = useState('#new-arrivals');
   const [bannerImage, setBannerImage] = useState('');
+  const [bannerLowResWarn, setBannerLowResWarn] = useState<string | null>(null);
+  const [uploadingBannerImg, setUploadingBannerImg] = useState(false);
 
   // Coupon form state
   const [cpCode, setCpCode] = useState('');
@@ -284,11 +286,28 @@ export function AdminDashboardClient({
     return data;
   };
 
+  const uploadHeroBannerImage = async (file: File): Promise<string> => {
+    setBannerLowResWarn(null);
+    const processed = await processHeroBannerFile(file, 1600, 800, 0.92);
+    if (processed.isLowResolution) {
+      setBannerLowResWarn(
+        `Low resolution banner (${processed.originalWidth}×${processed.originalHeight}px — narrower than 1200px). Use 2:1 banners (1600 × 800) for the best result.`
+      );
+    }
+    const fd = new FormData();
+    fd.append('file', processed.file);
+    fd.append('kind', 'hero');
+    const res = await fetch('/api/admin/upload', { method: 'POST', body: fd });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || 'Banner image upload failed.');
+    return data.url as string;
+  };
+
   const uploadSingleImage = async (file: File): Promise<string> => {
     const compressed = await compressImageFile(file, 1600, 0.85);
     if (compressed.isLowResolution) {
       setLowResWarning(
-        `Heads up: "${file.name}" is ${compressed.originalWidth}×${compressed.originalHeight}px (under 800px). Upload at least 800px for crisp zoom.`
+        `Low resolution, this photo may look blurry (${compressed.originalWidth}×${compressed.originalHeight}px — shorter side under 800px).`
       );
     }
     const fd = new FormData();
@@ -579,15 +598,15 @@ export function AdminDashboardClient({
   ];
 
   return (
-    <div className="min-h-screen flex flex-col bg-[#F7FAFF]">
+    <div className="min-h-screen flex flex-col bg-rg-blush text-rg-rosewood">
       {/* Top Bar */}
-      <header className="bg-white border-b border-slate-200 sticky top-0 z-30">
+      <header className="bg-white border-b border-rg-border sticky top-0 z-30">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-3">
           <div className="flex items-center gap-3">
             <StoreLogo compact />
-            <div className="hidden sm:block pl-3 border-l border-slate-200">
-              <p className="text-sm font-extrabold text-[#0A2558]">Owner Admin</p>
-              <p className="text-xs text-slate-500">{ownerEmail}</p>
+            <div className="hidden sm:block pl-3 border-l border-rg-border">
+              <p className="text-sm font-extrabold text-rg-rosewood">Owner Admin</p>
+              <p className="text-xs text-rg-muted-on-white">{ownerEmail}</p>
             </div>
           </div>
 
@@ -595,7 +614,7 @@ export function AdminDashboardClient({
             <Link
               href="/"
               target="_blank"
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 text-xs font-semibold text-[#0A2558] hover:bg-slate-50"
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-rg-border text-xs font-semibold text-rg-rosewood hover:bg-rg-blush"
             >
               <span>View Store</span>
               <ExternalLink className="w-3.5 h-3.5" />
@@ -603,7 +622,7 @@ export function AdminDashboardClient({
             <button
               type="button"
               onClick={handleSignOut}
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-xs font-semibold text-[#0A2558]"
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-rg-tile hover:bg-rg-border/60 text-xs font-semibold text-rg-rosewood"
             >
               <LogOut className="w-4 h-4" />
               <span className="hidden sm:inline">Sign Out</span>
@@ -612,7 +631,7 @@ export function AdminDashboardClient({
         </div>
 
         {/* Scrollable Mobile-Friendly Navigation Tabs */}
-        <div className="border-t border-slate-100 bg-white">
+        <div className="border-t border-rg-border/60 bg-white">
           <div className="max-w-7xl mx-auto px-4 sm:px-6 flex items-center gap-1.5 overflow-x-auto py-2">
             {TABS.map((tab) => {
               const active = activeTab === tab.id;
@@ -623,8 +642,8 @@ export function AdminDashboardClient({
                   onClick={() => setActiveTab(tab.id)}
                   className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold whitespace-nowrap transition-colors ${
                     active
-                      ? 'bg-[#0D5BC6] text-white'
-                      : 'text-[#0A2558] hover:bg-[#EEF4FF]'
+                      ? 'bg-rg-primary text-white'
+                      : 'text-rg-rosewood hover:bg-rg-tile'
                   }`}
                 >
                   <tab.icon className="w-4 h-4" />
@@ -655,28 +674,28 @@ export function AdminDashboardClient({
         {/* 1. DASHBOARD */}
         {activeTab === 'dashboard' && (
           <div className="space-y-6">
-            <h1 className="text-2xl font-extrabold text-[#0A2558]">Store Overview</h1>
+            <h1 className="font-heading text-2xl font-bold text-rg-rosewood">Store Overview</h1>
             <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-              <div className="rounded-2xl bg-white border border-slate-200 p-5">
-                <p className="text-xs font-bold text-slate-500">Total Revenue</p>
-                <p className="text-2xl font-extrabold text-[#0D5BC6] mt-1">
+              <div className="rounded-2xl bg-white border border-rg-border p-5">
+                <p className="text-xs font-bold text-rg-muted-on-white">Total Revenue</p>
+                <p className="text-2xl font-extrabold text-rg-accent mt-1">
                   {formatINR(metrics.revenue)}
                 </p>
               </div>
-              <div className="rounded-2xl bg-white border border-slate-200 p-5">
-                <p className="text-xs font-bold text-slate-500">Total Orders</p>
-                <p className="text-2xl font-extrabold text-[#0A2558] mt-1">
+              <div className="rounded-2xl bg-white border border-rg-border p-5">
+                <p className="text-xs font-bold text-rg-muted-on-white">Total Orders</p>
+                <p className="text-2xl font-extrabold text-rg-rosewood mt-1">
                   {metrics.totalOrders}
                 </p>
               </div>
-              <div className="rounded-2xl bg-white border border-slate-200 p-5">
-                <p className="text-xs font-bold text-slate-500">Low / Out of Stock</p>
+              <div className="rounded-2xl bg-white border border-rg-border p-5">
+                <p className="text-xs font-bold text-rg-muted-on-white">Low / Out of Stock</p>
                 <p className="text-2xl font-extrabold text-amber-600 mt-1">
                   {metrics.lowStockCount}
                 </p>
               </div>
-              <div className="rounded-2xl bg-white border border-slate-200 p-5">
-                <p className="text-xs font-bold text-slate-500">Pending Reviews</p>
+              <div className="rounded-2xl bg-white border border-rg-border p-5">
+                <p className="text-xs font-bold text-rg-muted-on-white">Pending Reviews</p>
                 <p className="text-2xl font-extrabold text-emerald-600 mt-1">
                   {metrics.pendingReviewsCount}
                 </p>
@@ -690,7 +709,7 @@ export function AdminDashboardClient({
                   setActiveTab('products');
                   openAddProduct();
                 }}
-                className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#0D5BC6] text-white text-xs sm:text-sm font-bold"
+                className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-rg-primary hover:bg-rg-primary-hover text-white text-xs sm:text-sm font-bold"
               >
                 <Plus className="w-4 h-4" />
                 <span>Add Product</span>
@@ -698,7 +717,7 @@ export function AdminDashboardClient({
               <button
                 type="button"
                 onClick={() => setActiveTab('orders')}
-                className="px-4 py-2.5 rounded-xl border border-slate-200 bg-white text-xs sm:text-sm font-bold text-[#0A2558]"
+                className="px-4 py-2.5 rounded-xl border border-rg-border bg-white text-xs sm:text-sm font-bold text-rg-rosewood"
               >
                 Manage Orders ({orders.length})
               </button>
@@ -710,24 +729,24 @@ export function AdminDashboardClient({
         {activeTab === 'products' && (
           <div className="space-y-4">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-              <h1 className="text-xl sm:text-2xl font-extrabold text-[#0A2558]">
+              <h1 className="font-heading text-xl sm:text-2xl font-bold text-rg-rosewood">
                 Products ({products.length})
               </h1>
               <div className="flex items-center gap-2.5">
                 <div className="relative flex-1 sm:w-64">
-                  <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                  <Search className="w-4 h-4 text-rg-muted-on-white absolute left-3 top-1/2 -translate-y-1/2" />
                   <input
                     type="search"
                     value={productSearch}
                     onChange={(e) => setProductSearch(e.target.value)}
                     placeholder="Search products..."
-                    className="w-full pl-9 pr-3 py-2.5 rounded-xl border border-slate-200 bg-white text-sm"
+                    className="w-full pl-9 pr-3 py-2.5 rounded-xl border border-rg-border bg-white text-sm text-rg-rosewood"
                   />
                 </div>
                 <button
                   type="button"
                   onClick={openAddProduct}
-                  className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-[#0D5BC6] text-white text-sm font-bold whitespace-nowrap"
+                  className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-rg-primary hover:bg-rg-primary-hover text-white text-sm font-bold whitespace-nowrap"
                 >
                   <Plus className="w-4 h-4" />
                   <span>Add Product</span>
@@ -735,7 +754,7 @@ export function AdminDashboardClient({
               </div>
             </div>
 
-            <div className="rounded-2xl border border-slate-200 bg-white divide-y divide-slate-100 overflow-hidden">
+            <div className="rounded-2xl border border-rg-border bg-white divide-y divide-rg-border/70 overflow-hidden">
               {filteredProducts.map((p) => {
                 const disc = calculateDiscountPercent(p.price, p.mrp);
                 return (
@@ -744,7 +763,7 @@ export function AdminDashboardClient({
                     className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-4"
                   >
                     <div className="flex items-center gap-3 min-w-0">
-                      <div className="relative w-16 h-16 rounded-xl border border-slate-200 bg-white shrink-0 p-1">
+                      <div className="relative w-16 h-16 rounded-xl border border-rg-border bg-white shrink-0 p-1">
                         <Image
                           src={p.image_url}
                           alt={p.name}
@@ -754,19 +773,19 @@ export function AdminDashboardClient({
                         />
                       </div>
                       <div className="min-w-0">
-                        <p className="text-sm font-bold text-[#0A2558] line-clamp-2 sm:truncate">
+                        <p className="text-sm font-bold text-rg-rosewood line-clamp-2 sm:truncate">
                           {p.name}
                         </p>
                         <div className="flex items-center gap-2 mt-1 flex-wrap text-xs">
-                          <span className="font-extrabold text-[#0D5BC6]">
+                          <span className="font-extrabold text-rg-accent">
                             {formatINR(p.price)}
                           </span>
                           {disc && p.mrp && (
-                            <span className="text-slate-400 line-through">
+                            <span className="text-rg-muted-on-white line-through">
                               {formatINR(p.mrp)}
                             </span>
                           )}
-                          <span className="px-2 py-0.5 rounded-full bg-[#EEF4FF] text-[#0A2558] font-semibold">
+                          <span className="px-2 py-0.5 rounded-full bg-rg-tile text-rg-rosewood font-semibold">
                             {p.sub_category || p.category}
                           </span>
                           {p.is_placeholder && (
@@ -793,7 +812,7 @@ export function AdminDashboardClient({
                       <button
                         type="button"
                         onClick={() => openEditProduct(p)}
-                        className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl border border-slate-200 text-xs font-semibold text-[#0A2558]"
+                        className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl border border-rg-border text-xs font-semibold text-rg-rosewood hover:bg-rg-blush"
                       >
                         <Pencil className="w-3.5 h-3.5" />
                         <span>Edit</span>
@@ -818,7 +837,7 @@ export function AdminDashboardClient({
         {activeTab === 'orders' && (
           <div className="space-y-4">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-              <h1 className="text-xl font-extrabold text-[#0A2558]">
+              <h1 className="font-heading text-xl font-bold text-rg-rosewood">
                 Orders ({orders.length})
               </h1>
               <input
@@ -826,12 +845,12 @@ export function AdminDashboardClient({
                 value={orderSearch}
                 onChange={(e) => setOrderSearch(e.target.value)}
                 placeholder="Search order ID, name, phone..."
-                className="sm:w-72 px-3.5 py-2.5 rounded-xl border border-slate-200 bg-white text-sm"
+                className="sm:w-72 px-3.5 py-2.5 rounded-xl border border-rg-border bg-white text-sm text-rg-rosewood"
               />
             </div>
 
             {filteredOrders.length === 0 ? (
-              <div className="rounded-2xl bg-white border border-slate-200 p-8 text-center text-sm text-slate-500">
+              <div className="rounded-2xl bg-white border border-rg-border p-8 text-center text-sm text-rg-muted-on-white">
                 No orders recorded yet.
               </div>
             ) : (
@@ -839,22 +858,22 @@ export function AdminDashboardClient({
                 {filteredOrders.map((ord) => (
                   <div
                     key={ord.id}
-                    className="rounded-2xl bg-white border border-slate-200 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                    className="rounded-2xl bg-white border border-rg-border p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
                   >
                     <div className="space-y-1">
                       <div className="flex items-center gap-2 flex-wrap">
-                        <span className="font-mono font-extrabold text-sm text-[#0A2558]">
+                        <span className="font-mono font-extrabold text-sm text-rg-rosewood">
                           {ord.order_number}
                         </span>
-                        <span className="px-2 py-0.5 rounded-full bg-[#EEF4FF] text-[#0D5BC6] text-[11px] font-bold uppercase">
+                        <span className="px-2 py-0.5 rounded-full bg-rg-tile text-rg-accent text-[11px] font-bold uppercase">
                           {ord.payment_method} · {ord.payment_status}
                         </span>
                       </div>
-                      <p className="text-xs font-semibold text-[#0A2558]">
+                      <p className="text-xs font-semibold text-rg-rosewood">
                         {ord.customer_name} ({ord.customer_phone}) — {ord.city}, {ord.state} - {ord.pincode}
                       </p>
-                      <p className="text-xs text-slate-500">
-                        Total: <strong className="text-[#0D5BC6]">{formatINR(ord.total_amount)}</strong>
+                      <p className="text-xs text-rg-muted-on-white">
+                        Total: <strong className="text-rg-accent">{formatINR(ord.total_amount)}</strong>
                       </p>
                     </div>
 
@@ -878,7 +897,7 @@ export function AdminDashboardClient({
                           });
                         }
                       }}
-                      className="px-3 py-2 rounded-xl border border-slate-200 bg-[#F9FBFF] text-xs font-bold text-[#0A2558]"
+                      className="px-3 py-2 rounded-xl border border-rg-border bg-rg-blush text-xs font-bold text-rg-rosewood"
                     >
                       {['Placed', 'Packed', 'Shipped', 'Delivered', 'Cancelled'].map((s) => (
                         <option key={s} value={s}>
@@ -898,10 +917,10 @@ export function AdminDashboardClient({
           <div className="space-y-4">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div>
-                <h1 className="text-xl font-extrabold text-[#0A2558]">
+                <h1 className="font-heading text-xl font-bold text-rg-rosewood">
                   Customers ({filteredCustomers.length})
                 </h1>
-                <p className="text-xs text-slate-500">
+                <p className="text-xs text-rg-muted-on-white">
                   Only customers with explicit WhatsApp marketing consent are included in CSV exports.
                 </p>
               </div>
@@ -935,7 +954,7 @@ export function AdminDashboardClient({
                   </option>
                 ))}
               </select>
-              <label className="inline-flex items-center gap-2 text-xs font-bold text-[#0A2558]">
+              <label className="inline-flex items-center gap-2 text-xs font-bold text-rg-rosewood">
                 <input
                   type="checkbox"
                   checked={custConsentOnly}
@@ -945,9 +964,9 @@ export function AdminDashboardClient({
               </label>
             </div>
 
-            <div className="rounded-2xl bg-white border border-slate-200 divide-y divide-slate-100">
+            <div className="rounded-2xl bg-white border border-rg-border divide-y divide-rg-border/70">
               {filteredCustomers.length === 0 ? (
-                <p className="p-8 text-center text-sm text-slate-500">
+                <p className="p-8 text-center text-sm text-rg-muted-on-white">
                   No customers found.
                 </p>
               ) : (
@@ -961,20 +980,20 @@ export function AdminDashboardClient({
                     >
                       <div className="space-y-0.5">
                         <div className="flex items-center gap-2">
-                          <span className="text-sm font-bold text-[#0A2558]">
+                          <span className="text-sm font-bold text-rg-rosewood">
                             {c.name || 'Customer'}
                           </span>
                           <span
                             className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
                               c.marketing_consent
                                 ? 'bg-emerald-50 text-emerald-700'
-                                : 'bg-slate-100 text-slate-500'
+                                : 'bg-rg-blush text-rg-muted-on-white'
                             }`}
                           >
                             {c.marketing_consent ? 'Consent: YES' : 'No Marketing Consent'}
                           </span>
                         </div>
-                        <p className="text-xs text-slate-500">
+                        <p className="text-xs text-rg-muted-on-white">
                           {c.phone} {c.city ? `· ${c.city}` : ''} · Orders: {c.total_orders} · Spent: {formatINR(c.total_spent)}
                         </p>
                       </div>
@@ -984,7 +1003,7 @@ export function AdminDashboardClient({
                           href={sendOfferHref}
                           target="_blank"
                           rel="noopener noreferrer"
-                          className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#25D366] text-white text-xs font-bold self-start sm:self-center"
+                          className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-rg-wa hover:bg-rg-wa-hover text-white text-xs font-bold self-start sm:self-center"
                         >
                           <WhatsAppIcon className="w-4 h-4" />
                           <span>Send Offer</span>
@@ -1001,12 +1020,12 @@ export function AdminDashboardClient({
         {/* 5. REVIEWS */}
         {activeTab === 'reviews' && (
           <div className="space-y-4">
-            <h1 className="text-xl font-extrabold text-[#0A2558]">
+            <h1 className="font-heading text-xl font-bold text-rg-rosewood">
               Customer Reviews ({reviews.length})
             </h1>
-            <div className="rounded-2xl bg-white border border-slate-200 divide-y divide-slate-100">
+            <div className="rounded-2xl bg-white border border-rg-border divide-y divide-rg-border/70">
               {reviews.length === 0 ? (
-                <p className="p-8 text-center text-sm text-slate-500">
+                <p className="p-8 text-center text-sm text-rg-muted-on-white">
                   No reviews submitted yet.
                 </p>
               ) : (
@@ -1016,10 +1035,10 @@ export function AdminDashboardClient({
                     className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
                   >
                     <div>
-                      <p className="text-sm font-bold text-[#0A2558]">
+                      <p className="text-sm font-bold text-rg-rosewood">
                         {r.customer_name} · {r.rating}★
                       </p>
-                      <p className="text-xs text-slate-600 mt-1">{r.comment}</p>
+                      <p className="text-xs text-rg-muted-on-white mt-1">{r.comment}</p>
                     </div>
                     <div className="flex items-center gap-2">
                       <button
@@ -1064,12 +1083,12 @@ export function AdminDashboardClient({
         {activeTab === 'banners' && (
           <div className="space-y-5">
             <div className="flex items-center justify-between gap-3">
-              <h1 className="text-xl font-extrabold text-[#0A2558]">Hero Banners</h1>
+              <h1 className="font-heading text-xl font-bold text-rg-rosewood">Hero Banners</h1>
               <span
                 className={`px-3 py-1 rounded-full text-xs font-extrabold ${
                   banners.length >= 6
                     ? 'bg-amber-100 text-amber-800'
-                    : 'bg-[#EEF4FF] text-[#0D5BC6]'
+                    : 'bg-rg-tile text-rg-accent'
                 }`}
               >
                 {banners.length}/6 slides
@@ -1102,6 +1121,7 @@ export function AdminDashboardClient({
                 setBannerTitle('');
                 setBannerSubtitle('');
                 setBannerImage('');
+                setBannerLowResWarn(null);
                 setBannerMsg({ type: 'ok', text: 'Hero banner added.' });
               }}
               className="rounded-2xl bg-white border border-slate-200 p-4 grid grid-cols-1 sm:grid-cols-2 gap-3"
@@ -1143,26 +1163,79 @@ export function AdminDashboardClient({
                 placeholder="Image URL (or upload below)"
                 className="px-3 py-2 rounded-xl border border-slate-200 text-sm sm:col-span-2"
               />
-              <div className="sm:col-span-2 flex items-center justify-between gap-3">
-                <label className="cursor-pointer text-xs font-bold text-[#0D5BC6]">
-                  <input
-                    type="file"
-                    accept="image/*"
-                    className="sr-only"
-                    onChange={async (e) => {
-                      const f = e.target.files?.[0];
-                      if (f) setBannerImage(await uploadSingleImage(f));
-                    }}
-                  />
-                  + Upload Banner Image
-                </label>
-                <button
-                  type="submit"
-                  disabled={banners.length >= 6}
-                  className="px-4 py-2 rounded-xl bg-[#0D5BC6] disabled:opacity-50 text-white text-xs font-bold"
-                >
-                  Save Banner
-                </button>
+              <div className="sm:col-span-2 space-y-3">
+                {bannerLowResWarn && (
+                  <div className="flex items-start gap-2 rounded-xl bg-amber-50 border border-amber-200 p-2.5 text-xs font-semibold text-amber-800">
+                    <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+                    <span>{bannerLowResWarn}</span>
+                  </div>
+                )}
+
+                {bannerImage && (
+                  <div className="rounded-2xl border border-rg-border bg-rg-blush/50 p-3 flex flex-col sm:flex-row items-center gap-4">
+                    <div className="relative w-full max-w-[320px] aspect-[2/1] rounded-[14px] overflow-hidden shadow-md bg-rg-blush shrink-0">
+                      <Image
+                        src={bannerImage}
+                        alt="Hero slider 2:1 preview"
+                        fill
+                        sizes="320px"
+                        className="object-contain object-center"
+                      />
+                    </div>
+                    <div className="text-xs text-rg-muted-on-white space-y-1 text-center sm:text-left">
+                      <p className="font-bold text-rg-rosewood">
+                        Exact 2:1 Slider Preview (1600×800)
+                      </p>
+                      <p>Matches how this banner appears in the home hero slider on mobile and desktop.</p>
+                    </div>
+                  </div>
+                )}
+
+                <p className="text-[11px] font-medium text-rg-muted-on-white">
+                  Use 2:1 banners (1600 x 800) for the best result.
+                </p>
+
+                <div className="flex items-center justify-between gap-3">
+                  <label className="cursor-pointer inline-flex items-center gap-1.5 text-xs font-bold text-rg-accent">
+                    <input
+                      type="file"
+                      accept="image/*"
+                      className="sr-only"
+                      disabled={uploadingBannerImg}
+                      onChange={async (e) => {
+                        const f = e.target.files?.[0];
+                        e.target.value = '';
+                        if (!f) return;
+                        setUploadingBannerImg(true);
+                        try {
+                          setBannerImage(await uploadHeroBannerImage(f));
+                        } catch (err) {
+                          setBannerMsg({
+                            type: 'err',
+                            text: err instanceof Error ? err.message : 'Upload failed.',
+                          });
+                        } finally {
+                          setUploadingBannerImg(false);
+                        }
+                      }}
+                    />
+                    {uploadingBannerImg ? (
+                      <>
+                        <Loader2 className="w-4 h-4 animate-spin" />
+                        <span>Processing 1600×800 &amp; uploading...</span>
+                      </>
+                    ) : (
+                      <span>+ Upload Banner Image (auto 1600×800)</span>
+                    )}
+                  </label>
+                  <button
+                    type="submit"
+                    disabled={banners.length >= 6 || uploadingBannerImg}
+                    className="px-4 py-2 rounded-xl bg-rg-primary hover:bg-rg-primary-hover disabled:opacity-50 text-white text-xs font-bold"
+                  >
+                    Save Banner
+                  </button>
+                </div>
               </div>
             </form>
 
@@ -1170,22 +1243,22 @@ export function AdminDashboardClient({
               {banners.map((b, idx) => (
                 <div
                   key={b.id}
-                  className="rounded-2xl bg-white border border-slate-200 p-4 flex items-center justify-between gap-3"
+                  className="rounded-2xl bg-white border border-rg-border p-4 flex items-center justify-between gap-3"
                 >
                   <div className="flex items-center gap-3 min-w-0">
-                    <div className="relative w-20 h-12 rounded-lg border border-slate-100 bg-white overflow-hidden shrink-0">
+                    <div className="relative w-24 aspect-[2/1] rounded-xl border border-rg-border bg-rg-blush overflow-hidden shrink-0">
                       <Image
                         src={b.image_url}
                         alt={b.title}
                         fill
-                        sizes="80px"
-                        className="object-contain p-0.5"
+                        sizes="96px"
+                        className="object-contain object-center"
                       />
                     </div>
                     <div className="min-w-0">
-                      <p className="text-xs font-bold text-[#0D5BC6]">Slide #{idx + 1}</p>
-                      <p className="text-sm font-bold text-[#0A2558] truncate">{b.title}</p>
-                      <p className="text-xs text-slate-500 truncate">{b.cta_href}</p>
+                      <p className="text-xs font-bold text-rg-accent">Slide #{idx + 1}</p>
+                      <p className="text-sm font-bold text-rg-rosewood truncate">{b.title}</p>
+                      <p className="text-xs text-rg-muted-on-white truncate">{b.cta_href}</p>
                     </div>
                   </div>
                   <div className="flex items-center gap-1 shrink-0">
@@ -1247,7 +1320,7 @@ export function AdminDashboardClient({
         {/* 7. COUPONS */}
         {activeTab === 'coupons' && (
           <div className="space-y-5">
-            <h1 className="text-xl font-extrabold text-[#0A2558]">Coupons</h1>
+            <h1 className="font-heading text-xl font-bold text-rg-rosewood">Coupons</h1>
             <form
               onSubmit={async (e) => {
                 e.preventDefault();
@@ -1263,7 +1336,7 @@ export function AdminDashboardClient({
                 setCpCode('');
                 setBannerMsg({ type: 'ok', text: `Coupon ${data.coupon.code} saved.` });
               }}
-              className="rounded-2xl bg-white border border-slate-200 p-4 grid grid-cols-2 sm:grid-cols-5 gap-3"
+              className="rounded-2xl bg-white border border-rg-border p-4 grid grid-cols-2 sm:grid-cols-5 gap-3"
             >
               <input
                 type="text"
@@ -1271,12 +1344,12 @@ export function AdminDashboardClient({
                 value={cpCode}
                 onChange={(e) => setCpCode(e.target.value.toUpperCase())}
                 placeholder="CODE (e.g. SAVE10)"
-                className="px-3 py-2 rounded-xl border border-slate-200 text-xs uppercase"
+                className="px-3 py-2 rounded-xl border border-rg-border text-xs uppercase"
               />
               <select
                 value={cpType}
                 onChange={(e) => setCpType(e.target.value as 'percent' | 'flat')}
-                className="px-3 py-2 rounded-xl border border-slate-200 text-xs"
+                className="px-3 py-2 rounded-xl border border-rg-border text-xs"
               >
                 <option value="percent">% Off</option>
                 <option value="flat">Flat ₹ Off</option>
@@ -1287,29 +1360,29 @@ export function AdminDashboardClient({
                 value={cpVal}
                 onChange={(e) => setCpVal(e.target.value)}
                 placeholder="Value"
-                className="px-3 py-2 rounded-xl border border-slate-200 text-xs"
+                className="px-3 py-2 rounded-xl border border-rg-border text-xs"
               />
               <input
                 type="number"
                 value={cpMin}
                 onChange={(e) => setCpMin(e.target.value)}
                 placeholder="Min Order ₹"
-                className="px-3 py-2 rounded-xl border border-slate-200 text-xs"
+                className="px-3 py-2 rounded-xl border border-rg-border text-xs"
               />
               <button
                 type="submit"
-                className="col-span-2 sm:col-span-1 px-4 py-2 rounded-xl bg-[#0D5BC6] text-white text-xs font-bold"
+                className="col-span-2 sm:col-span-1 px-4 py-2 rounded-xl bg-rg-primary hover:bg-rg-primary-hover text-white text-xs font-bold"
               >
                 Add Coupon
               </button>
             </form>
 
-            <div className="rounded-2xl bg-white border border-slate-200 divide-y divide-slate-100">
+            <div className="rounded-2xl bg-white border border-rg-border divide-y divide-rg-border/70">
               {coupons.map((c) => (
                 <div key={c.id} className="p-4 flex items-center justify-between text-sm">
                   <div>
-                    <span className="font-mono font-extrabold text-[#0A2558]">{c.code}</span>
-                    <span className="ml-2 text-xs text-slate-500">
+                    <span className="font-mono font-extrabold text-rg-rosewood">{c.code}</span>
+                    <span className="ml-2 text-xs text-rg-muted-on-white">
                       {c.discount_type === 'percent' ? `${c.discount_value}% off` : `₹${c.discount_value} off`} · Min ₹{c.min_order}
                     </span>
                   </div>
@@ -1332,7 +1405,7 @@ export function AdminDashboardClient({
         {/* 8. PINCODES */}
         {activeTab === 'pincodes' && (
           <div className="space-y-5">
-            <h1 className="text-xl font-extrabold text-[#0A2558]">Serviceable Pincodes</h1>
+            <h1 className="font-heading text-xl font-bold text-rg-rosewood">Serviceable Pincodes</h1>
             <form
               onSubmit={async (e) => {
                 e.preventDefault();
@@ -1350,7 +1423,7 @@ export function AdminDashboardClient({
                 setPinCode('');
                 setBannerMsg({ type: 'ok', text: `Pincode ${data.pincode.pincode} saved.` });
               }}
-              className="rounded-2xl bg-white border border-slate-200 p-4 grid grid-cols-2 sm:grid-cols-6 gap-3 items-center"
+              className="rounded-2xl bg-white border border-rg-border p-4 grid grid-cols-2 sm:grid-cols-6 gap-3 items-center"
             >
               <input
                 type="text"
@@ -1359,21 +1432,21 @@ export function AdminDashboardClient({
                 value={pinCode}
                 onChange={(e) => setPinCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
                 placeholder="Pincode"
-                className="px-3 py-2 rounded-xl border border-slate-200 text-xs"
+                className="px-3 py-2 rounded-xl border border-rg-border text-xs"
               />
               <input
                 type="text"
                 value={pinCity}
                 onChange={(e) => setPinCity(e.target.value)}
                 placeholder="City"
-                className="px-3 py-2 rounded-xl border border-slate-200 text-xs"
+                className="px-3 py-2 rounded-xl border border-rg-border text-xs"
               />
               <input
                 type="text"
                 value={pinState}
                 onChange={(e) => setPinState(e.target.value)}
                 placeholder="State"
-                className="px-3 py-2 rounded-xl border border-slate-200 text-xs"
+                className="px-3 py-2 rounded-xl border border-rg-border text-xs"
               />
               <input
                 type="number"
@@ -1381,9 +1454,9 @@ export function AdminDashboardClient({
                 value={pinDays}
                 onChange={(e) => setPinDays(e.target.value)}
                 placeholder="Days"
-                className="px-3 py-2 rounded-xl border border-slate-200 text-xs"
+                className="px-3 py-2 rounded-xl border border-rg-border text-xs"
               />
-              <label className="flex items-center gap-1.5 text-xs font-bold">
+              <label className="flex items-center gap-1.5 text-xs font-bold text-rg-rosewood">
                 <input
                   type="checkbox"
                   checked={pinCod}
@@ -1393,18 +1466,18 @@ export function AdminDashboardClient({
               </label>
               <button
                 type="submit"
-                className="px-4 py-2 rounded-xl bg-[#0D5BC6] text-white text-xs font-bold"
+                className="px-4 py-2 rounded-xl bg-rg-primary hover:bg-rg-primary-hover text-white text-xs font-bold"
               >
                 Save Pincode
               </button>
             </form>
 
-            <div className="rounded-2xl bg-white border border-slate-200 divide-y divide-slate-100">
+            <div className="rounded-2xl bg-white border border-rg-border divide-y divide-rg-border/70">
               {pincodes.map((p) => (
                 <div key={p.pincode} className="p-4 flex items-center justify-between text-xs sm:text-sm">
                   <div>
-                    <span className="font-mono font-bold text-[#0A2558]">{p.pincode}</span>
-                    <span className="ml-2 text-slate-600">
+                    <span className="font-mono font-bold text-rg-rosewood">{p.pincode}</span>
+                    <span className="ml-2 text-rg-muted-on-white">
                       {p.city}, {p.state} · {p.delivery_days} days · {p.cod_available ? 'COD Yes' : 'Prepaid Only'}
                     </span>
                   </div>
@@ -1453,13 +1526,13 @@ export function AdminDashboardClient({
             }}
             className="space-y-6"
           >
-            <h1 className="text-xl font-extrabold text-[#0A2558]">
+            <h1 className="font-heading text-xl font-bold text-rg-rosewood">
               Store Settings &amp; Policies
             </h1>
 
-            <div className="rounded-2xl bg-white border border-slate-200 p-5 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+            <div className="rounded-2xl bg-white border border-rg-border p-5 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
               <div>
-                <label className="block text-xs font-bold text-[#0A2558] mb-1">
+                <label className="block text-xs font-bold text-rg-rosewood mb-1">
                   Prepaid Discount %
                 </label>
                 <input
@@ -1473,11 +1546,11 @@ export function AdminDashboardClient({
                       prepaid_discount_percent: Number(e.target.value),
                     }))
                   }
-                  className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm"
+                  className="w-full px-3 py-2 rounded-xl border border-rg-border text-sm"
                 />
               </div>
               <div>
-                <label className="block text-xs font-bold text-[#0A2558] mb-1">
+                <label className="block text-xs font-bold text-rg-rosewood mb-1">
                   Max Prepaid Discount (₹, optional)
                 </label>
                 <input
@@ -1490,11 +1563,11 @@ export function AdminDashboardClient({
                     }))
                   }
                   placeholder="No cap"
-                  className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm"
+                  className="w-full px-3 py-2 rounded-xl border border-rg-border text-sm"
                 />
               </div>
               <div>
-                <label className="block text-xs font-bold text-[#0A2558] mb-1">
+                <label className="block text-xs font-bold text-rg-rosewood mb-1">
                   Shipping Charge (₹)
                 </label>
                 <input
@@ -1503,11 +1576,11 @@ export function AdminDashboardClient({
                   onChange={(e) =>
                     setSettings((s) => ({ ...s, shipping_charge: Number(e.target.value) }))
                   }
-                  className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm"
+                  className="w-full px-3 py-2 rounded-xl border border-rg-border text-sm"
                 />
               </div>
               <div>
-                <label className="block text-xs font-bold text-[#0A2558] mb-1">
+                <label className="block text-xs font-bold text-rg-rosewood mb-1">
                   Free Shipping Above (₹)
                 </label>
                 <input
@@ -1516,11 +1589,11 @@ export function AdminDashboardClient({
                   onChange={(e) =>
                     setSettings((s) => ({ ...s, free_shipping_limit: Number(e.target.value) }))
                   }
-                  className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm"
+                  className="w-full px-3 py-2 rounded-xl border border-rg-border text-sm"
                 />
               </div>
               <div>
-                <label className="block text-xs font-bold text-[#0A2558] mb-1">
+                <label className="block text-xs font-bold text-rg-rosewood mb-1">
                   WhatsApp Number
                 </label>
                 <input
@@ -1529,11 +1602,11 @@ export function AdminDashboardClient({
                   onChange={(e) =>
                     setSettings((s) => ({ ...s, whatsapp_number: e.target.value }))
                   }
-                  className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm"
+                  className="w-full px-3 py-2 rounded-xl border border-rg-border text-sm"
                 />
               </div>
               <div>
-                <label className="block text-xs font-bold text-[#0A2558] mb-1">
+                <label className="block text-xs font-bold text-rg-rosewood mb-1">
                   Support Email
                 </label>
                 <input
@@ -1542,11 +1615,11 @@ export function AdminDashboardClient({
                   onChange={(e) =>
                     setSettings((s) => ({ ...s, support_email: e.target.value }))
                   }
-                  className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm"
+                  className="w-full px-3 py-2 rounded-xl border border-rg-border text-sm"
                 />
               </div>
               <div className="sm:col-span-2 lg:col-span-3">
-                <label className="block text-xs font-bold text-[#0A2558] mb-1">
+                <label className="block text-xs font-bold text-rg-rosewood mb-1">
                   Shop Address
                 </label>
                 <input
@@ -1555,36 +1628,36 @@ export function AdminDashboardClient({
                   onChange={(e) =>
                     setSettings((s) => ({ ...s, shop_address: e.target.value }))
                   }
-                  className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm"
+                  className="w-full px-3 py-2 rounded-xl border border-rg-border text-sm"
                 />
               </div>
               <div className="sm:col-span-2 lg:col-span-3">
-                <label className="block text-xs font-bold text-[#0A2558] mb-1">
+                <label className="block text-xs font-bold text-rg-rosewood mb-1">
                   Top Announcement Bar Lines (one per line)
                 </label>
                 <textarea
                   rows={3}
                   value={announcementsText}
                   onChange={(e) => setAnnouncementsText(e.target.value)}
-                  className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm"
+                  className="w-full px-3 py-2 rounded-xl border border-rg-border text-sm"
                 />
               </div>
             </div>
 
             {/* Settings > Hero Banners shortcut */}
-            <div className="rounded-2xl bg-white border border-slate-200 p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="rounded-2xl bg-white border border-rg-border p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div>
-                <h2 className="text-base font-extrabold text-[#0A2558]">
+                <h2 className="font-heading text-base font-bold text-rg-rosewood">
                   Settings &rsaquo; Hero Banners ({banners.length}/6 slides)
                 </h2>
-                <p className="text-xs text-slate-500 mt-0.5">
+                <p className="text-xs text-rg-muted-on-white mt-0.5">
                   Add, remove, or reorder up to 6 home page hero banner slides.
                 </p>
               </div>
               <button
                 type="button"
                 onClick={() => setActiveTab('banners')}
-                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#EEF4FF] hover:bg-[#DCEBFF] text-[#0D5BC6] text-xs font-bold self-start sm:self-center"
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-rg-tile hover:bg-rg-border text-rg-accent text-xs font-bold self-start sm:self-center"
               >
                 <Sparkles className="w-4 h-4" />
                 <span>Manage Hero Banners</span>
@@ -1592,12 +1665,12 @@ export function AdminDashboardClient({
             </div>
 
             {/* Settings > Categories */}
-            <div className="rounded-2xl bg-white border border-slate-200 p-5 space-y-4">
+            <div className="rounded-2xl bg-white border border-rg-border p-5 space-y-4">
               <div>
-                <h2 className="text-base font-extrabold text-[#0A2558]">
+                <h2 className="font-heading text-base font-bold text-rg-rosewood">
                   Settings &rsaquo; Categories (Shop by Category Images)
                 </h2>
-                <p className="text-xs text-slate-500 mt-0.5">
+                <p className="text-xs text-rg-muted-on-white mt-0.5">
                   Each category uses a clean default illustration unless you upload a custom image. Remember to click Save All Settings below after updating.
                 </p>
               </div>
@@ -1607,9 +1680,9 @@ export function AdminDashboardClient({
                   return (
                     <div
                       key={categoryName}
-                      className="rounded-xl border border-slate-200 bg-[#F9FBFF] p-3 flex items-center gap-3"
+                      className="rounded-xl border border-rg-border bg-rg-blush p-3 flex items-center gap-3"
                     >
-                      <div className="w-16 h-16 rounded-xl bg-white border border-[#DCE8FA] flex items-center justify-center shrink-0 p-1.5">
+                      <div className="w-16 h-16 rounded-xl bg-white border border-rg-border flex items-center justify-center shrink-0 p-1.5">
                         <CategoryVisual
                           category={categoryName}
                           customImageUrl={customImg}
@@ -1617,11 +1690,11 @@ export function AdminDashboardClient({
                         />
                       </div>
                       <div className="flex-1 min-w-0 space-y-1.5">
-                        <p className="text-xs font-extrabold text-[#0A2558] truncate">
+                        <p className="text-xs font-extrabold text-rg-rosewood truncate">
                           {categoryName}
                         </p>
                         <div className="flex flex-wrap items-center gap-1.5">
-                          <label className="cursor-pointer inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#0D5BC6] text-white text-[11px] font-bold">
+                          <label className="cursor-pointer inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-rg-primary hover:bg-rg-primary-hover text-white text-[11px] font-bold">
                             <input
                               type="file"
                               accept="image/*"
@@ -1682,14 +1755,14 @@ export function AdminDashboardClient({
               </div>
             </div>
 
-            <div className="rounded-2xl bg-white border border-slate-200 p-5 space-y-4">
-              <h2 className="text-base font-extrabold text-[#0A2558]">
+            <div className="rounded-2xl bg-white border border-rg-border p-5 space-y-4">
+              <h2 className="font-heading text-base font-bold text-rg-rosewood">
                 Editable Store Pages &amp; Policies (leave blank to use defaults)
               </h2>
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 {POLICY_PAGES.map((p) => (
                   <div key={p.slug}>
-                    <label className="block text-xs font-bold text-[#0A2558] mb-1">
+                    <label className="block text-xs font-bold text-rg-rosewood mb-1">
                       {p.title}
                     </label>
                     <textarea
@@ -1702,7 +1775,7 @@ export function AdminDashboardClient({
                         }))
                       }
                       placeholder={`Custom text for ${p.title}...`}
-                      className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs"
+                      className="w-full px-3 py-2 rounded-xl border border-rg-border text-xs"
                     />
                   </div>
                 ))}
@@ -1712,7 +1785,7 @@ export function AdminDashboardClient({
             <button
               type="submit"
               disabled={savingSettings}
-              className="inline-flex items-center gap-2 px-6 py-3 rounded-xl bg-[#0D5BC6] text-white text-sm font-bold"
+              className="inline-flex items-center gap-2 px-6 py-3 rounded-xl bg-rg-primary hover:bg-rg-primary-hover text-white text-sm font-bold"
             >
               {savingSettings && <Loader2 className="w-4 h-4 animate-spin" />}
               <span>Save All Settings</span>
@@ -1724,13 +1797,13 @@ export function AdminDashboardClient({
       {/* ADD / EDIT PRODUCT MODAL */}
       {isProductModalOpen && (
         <div
-          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center sm:p-4 bg-[#0A2558]/45 backdrop-blur-xs"
+          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center sm:p-4 bg-rg-rosewood/45 backdrop-blur-xs"
           role="dialog"
           aria-modal="true"
         >
           <div className="w-full sm:max-w-2xl max-h-[94vh] overflow-y-auto rounded-t-2xl sm:rounded-2xl bg-white p-4 sm:p-6 shadow-2xl space-y-4">
-            <div className="flex items-center justify-between pb-3 border-b border-slate-100 sticky top-0 bg-white z-10">
-              <h2 className="text-lg font-extrabold text-[#0A2558]">
+            <div className="flex items-center justify-between pb-3 border-b border-rg-border sticky top-0 bg-white z-10">
+              <h2 className="font-heading text-lg font-bold text-rg-rosewood">
                 {editingProduct ? 'Edit Product' : 'Add Product'}
               </h2>
               <button type="button" onClick={closeProductModal}>
@@ -1824,7 +1897,7 @@ export function AdminDashboardClient({
 
               {/* Tags: Best Seller, New Arrival, Special Offer */}
               <div className="flex items-center gap-2 flex-wrap">
-                <span className="text-xs font-bold text-[#0A2558]">Tags:</span>
+                <span className="text-xs font-bold text-rg-rosewood">Tags:</span>
                 {PRODUCT_TAGS.map((tag) => {
                   const active = form.tags.includes(tag);
                   return (
@@ -1841,8 +1914,8 @@ export function AdminDashboardClient({
                       }
                       className={`px-3 py-1 rounded-full text-xs font-bold ${
                         active
-                          ? 'bg-[#0D5BC6] text-white'
-                          : 'bg-slate-100 text-[#0A2558]'
+                          ? 'bg-rg-primary text-white'
+                          : 'bg-rg-tile text-rg-rosewood'
                       }`}
                     >
                       {tag}
@@ -1857,7 +1930,7 @@ export function AdminDashboardClient({
                   value={form.warranty}
                   onChange={(e) => setForm((f) => ({ ...f, warranty: e.target.value }))}
                   placeholder="Warranty (e.g. 6 Months)"
-                  className="px-3 py-2.5 rounded-xl border border-slate-200 text-sm"
+                  className="px-3 py-2.5 rounded-xl border border-rg-border text-sm"
                 />
                 <input
                   type="datetime-local"
@@ -1865,18 +1938,18 @@ export function AdminDashboardClient({
                   onChange={(e) =>
                     setForm((f) => ({ ...f, offer_ends_at: e.target.value }))
                   }
-                  className="px-3 py-2.5 rounded-xl border border-slate-200 text-sm"
+                  className="px-3 py-2.5 rounded-xl border border-rg-border text-sm"
                 />
               </div>
 
               {/* Unified Multi-Image Upload (1 to 5 photos) */}
-              <div className="rounded-xl border border-slate-200 bg-[#F9FBFF] p-3.5 space-y-3">
+              <div className="rounded-xl border border-rg-border bg-rg-blush p-3.5 space-y-3">
                 <div className="flex items-center justify-between gap-2">
                   <div>
-                    <p className="text-xs font-extrabold text-[#0A2558]">
+                    <p className="text-xs font-extrabold text-rg-rosewood">
                       Product Photos (1–5 photos) *
                     </p>
-                    <p className="text-[11px] text-slate-500">
+                    <p className="text-[11px] text-rg-muted">
                       First photo is the Main Image. Auto-compressed to max 1600px @ 85%.
                     </p>
                   </div>
@@ -1884,7 +1957,7 @@ export function AdminDashboardClient({
                     className={`px-2.5 py-1 rounded-full text-xs font-extrabold ${
                       form.images.length >= MAX_PRODUCT_IMAGES
                         ? 'bg-amber-100 text-amber-800'
-                        : 'bg-[#EEF4FF] text-[#0D5BC6]'
+                        : 'bg-rg-tile text-rg-accent'
                     }`}
                   >
                     {form.images.length}/{MAX_PRODUCT_IMAGES} photos
@@ -1912,8 +1985,8 @@ export function AdminDashboardClient({
                   }}
                   className={`block cursor-pointer rounded-xl border-2 border-dashed p-4 text-center transition-colors ${
                     dragFileOver
-                      ? 'border-[#0D5BC6] bg-[#EEF4FF]'
-                      : 'border-slate-300 bg-white hover:border-[#0D5BC6]'
+                      ? 'border-rg-accent bg-rg-tile'
+                      : 'border-rg-border bg-white hover:border-rg-accent'
                   }`}
                 >
                   <input
@@ -1927,7 +2000,7 @@ export function AdminDashboardClient({
                       if (picked.length) await handleMultiImageFiles(picked);
                     }}
                   />
-                  <div className="flex flex-col items-center gap-1 text-xs font-bold text-[#0D5BC6]">
+                  <div className="flex flex-col items-center gap-1 text-xs font-bold text-rg-accent">
                     {uploadingImg ? (
                       <>
                         <Loader2 className="w-5 h-5 animate-spin" />
@@ -1963,8 +2036,8 @@ export function AdminDashboardClient({
                         }}
                         className={`relative rounded-xl border bg-white p-1.5 flex flex-col gap-1.5 cursor-grab active:cursor-grabbing ${
                           idx === 0
-                            ? 'border-[#0D5BC6] ring-2 ring-[#0D5BC6]/20'
-                            : 'border-slate-200'
+                            ? 'border-rg-accent ring-2 ring-rg-accent/20'
+                            : 'border-rg-border'
                         }`}
                       >
                         <div className="relative aspect-square w-full rounded-lg overflow-hidden bg-white">
@@ -1976,7 +2049,7 @@ export function AdminDashboardClient({
                             className="object-contain p-1"
                           />
                           {idx === 0 && (
-                            <span className="absolute top-1 left-1 px-1.5 py-0.5 rounded bg-[#0D5BC6] text-white text-[9px] font-extrabold">
+                            <span className="absolute top-1 left-1 px-1.5 py-0.5 rounded bg-rg-primary text-white text-[9px] font-extrabold">
                               MAIN
                             </span>
                           )}
@@ -1996,7 +2069,7 @@ export function AdminDashboardClient({
                             disabled={idx === 0}
                             onClick={() => handleMoveImage(idx, idx - 1)}
                             aria-label="Move photo left"
-                            className="p-1.5 rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-50 disabled:opacity-30"
+                            className="p-1.5 rounded-lg border border-rg-border text-rg-muted-on-white hover:bg-rg-blush disabled:opacity-30"
                           >
                             <ArrowLeft className="w-3 h-3" />
                           </button>
@@ -2005,13 +2078,13 @@ export function AdminDashboardClient({
                               type="button"
                               onClick={() => handleSetMainImage(idx)}
                               title="Set as Main Image"
-                              className="flex-1 inline-flex items-center justify-center gap-0.5 px-1 py-1 rounded-lg bg-[#EEF4FF] text-[#0D5BC6] text-[10px] font-bold hover:bg-[#DDE9FF]"
+                              className="flex-1 inline-flex items-center justify-center gap-0.5 px-1 py-1 rounded-lg bg-rg-tile text-rg-accent text-[10px] font-bold hover:bg-rg-border/60"
                             >
                               <Star className="w-2.5 h-2.5" />
                               <span>Main</span>
                             </button>
                           ) : (
-                            <span className="text-[10px] font-bold text-[#0D5BC6]">
+                            <span className="text-[10px] font-bold text-rg-accent">
                               #1
                             </span>
                           )}
@@ -2020,7 +2093,7 @@ export function AdminDashboardClient({
                             disabled={idx === form.images.length - 1}
                             onClick={() => handleMoveImage(idx, idx + 1)}
                             aria-label="Move photo right"
-                            className="p-1.5 rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-50 disabled:opacity-30"
+                            className="p-1.5 rounded-lg border border-rg-border text-rg-muted-on-white hover:bg-rg-blush disabled:opacity-30"
                           >
                             <ArrowRight className="w-3 h-3" />
                           </button>
@@ -2032,9 +2105,9 @@ export function AdminDashboardClient({
               </div>
 
               {/* Specifications Rows */}
-              <div className="rounded-xl bg-[#F9FBFF] border border-slate-200 p-3 space-y-2">
+              <div className="rounded-xl bg-rg-blush border border-rg-border p-3 space-y-2">
                 <div className="flex items-center justify-between">
-                  <span className="text-xs font-bold text-[#0A2558]">Specifications</span>
+                  <span className="text-xs font-bold text-rg-rosewood">Specifications</span>
                   <button
                     type="button"
                     onClick={() =>
@@ -2043,7 +2116,7 @@ export function AdminDashboardClient({
                         specs: [...f.specs, { id: `s-${Date.now()}`, key: '', value: '' }],
                       }))
                     }
-                    className="text-xs font-bold text-[#0D5BC6]"
+                    className="text-xs font-bold text-rg-accent"
                   >
                     + Add Row
                   </button>
@@ -2103,7 +2176,7 @@ export function AdminDashboardClient({
               />
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <label className="flex items-center justify-between rounded-xl bg-[#F7FAFF] px-4 py-3 text-sm font-bold">
+                <label className="flex items-center justify-between rounded-xl bg-rg-blush border border-rg-border px-4 py-3 text-sm font-bold text-rg-rosewood">
                   <span>In Stock</span>
                   <input
                     type="checkbox"
@@ -2112,7 +2185,7 @@ export function AdminDashboardClient({
                   />
                 </label>
 
-                <label className="flex items-center justify-between rounded-xl bg-[#F7FAFF] px-4 py-3 text-sm font-bold">
+                <label className="flex items-center justify-between rounded-xl bg-rg-blush border border-rg-border px-4 py-3 text-sm font-bold text-rg-rosewood">
                   <span>Show in New Arrivals</span>
                   <input
                     type="checkbox"
@@ -2128,14 +2201,14 @@ export function AdminDashboardClient({
                 <button
                   type="button"
                   onClick={closeProductModal}
-                  className="px-4 py-2 rounded-xl border border-slate-200 text-sm font-semibold"
+                  className="px-4 py-2 rounded-xl border border-rg-border text-sm font-semibold text-rg-rosewood"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
                   disabled={savingProduct || uploadingImg}
-                  className="px-5 py-2 rounded-xl bg-[#0D5BC6] text-white text-sm font-bold inline-flex items-center gap-2"
+                  className="px-5 py-2 rounded-xl bg-rg-primary hover:bg-rg-primary-hover text-white text-sm font-bold inline-flex items-center gap-2"
                 >
                   {savingProduct && <Loader2 className="w-4 h-4 animate-spin" />}
                   <span>{editingProduct ? 'Save Changes' : 'Create Product'}</span>
@@ -2148,9 +2221,9 @@ export function AdminDashboardClient({
 
       {/* Delete Confirmation */}
       {deletingProduct && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#0A2558]/45">
-          <div className="w-full max-w-sm rounded-2xl bg-white p-6 space-y-4">
-            <h3 className="text-lg font-extrabold text-[#0A2558]">Delete Product?</h3>
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-rg-rosewood/45">
+          <div className="w-full max-w-sm rounded-2xl bg-white border border-rg-border p-6 space-y-4">
+            <h3 className="font-heading text-lg font-bold text-rg-rosewood">Delete Product?</h3>
             <p className="text-sm text-slate-600">
               Delete <strong>{deletingProduct.name}</strong>? This cannot be undone.
             </p>

@@ -7,6 +7,7 @@ import { Check, Heart, ShoppingCart, Star } from 'lucide-react';
 import { WhatsAppIcon } from '@/components/StoreLogo';
 import { useCart } from '@/context/CartContext';
 import { useStoreCustomer } from '@/context/StoreCustomerContext';
+import { useInfiniteSlider } from '@/hooks/useInfiniteSlider';
 import { useWhatsAppLink } from '@/hooks/useWhatsAppLink';
 import { calculateDiscountPercent, formatINR } from '@/lib/format';
 import { getProductCanonicalPath } from '@/lib/validation/product';
@@ -22,6 +23,7 @@ interface ProductCardMediaProps {
   href: string;
   sizes: string;
   priority?: boolean;
+  linkTabIndex?: number;
   onCardLinkClick?: () => void;
   badges?: React.ReactNode;
   topRight?: React.ReactNode;
@@ -30,10 +32,10 @@ interface ProductCardMediaProps {
 }
 
 /**
- * Shared square white-background product image stage with:
- * - Desktop hover: starts immediately on image 2 and cycles extra images every 0.8s; returns to image 1 on mouse leave
- * - Extra images only preload after the 1st image finishes loading
- * - Mobile: touch swipe left/right + dot indicators (swiping never triggers card link navigation)
+ * Shared square white-background product image stage:
+ * - Desktop hover: fades immediately to 2nd image and cycles other images every 0.8s; cursor off returns immediately to 1st image.
+ * - Extra images only preload after the 1st image finishes loading.
+ * - Mobile: touch swipe left/right uses a cloned infinite loop `[last, ...images, first]` with zero rewind + dots below image; swiping never triggers link navigation.
  */
 export function ProductCardMedia({
   images,
@@ -41,24 +43,39 @@ export function ProductCardMedia({
   href,
   sizes,
   priority = false,
+  linkTabIndex,
   onCardLinkClick,
   badges,
   topRight,
   className = '',
   paddingClass = 'p-1.5',
 }: ProductCardMediaProps) {
-  const [activeIdx, setActiveIdx] = useState(0);
+  const safeImages = images.length > 0 ? images : ['/images/logo.png'];
   const [hovered, setHovered] = useState(false);
+  const [hoverIdx, setHoverIdx] = useState(0);
   const [primaryLoaded, setPrimaryLoaded] = useState(false);
+
   const touchStartRef = useRef<{ x: number; y: number } | null>(null);
   const didSwipeRef = useRef(false);
 
-  const count = images.length;
+  const count = safeImages.length;
+  const {
+    trackItems,
+    trackIndex,
+    activeIndex: sliderActiveIdx,
+    transitionEnabled,
+    isLooping,
+    stepNext,
+    stepPrev,
+    goTo,
+    handleTransitionEnd,
+  } = useInfiniteSlider(safeImages, 280);
 
+  // Desktop hover cycling (every 0.8s starting at 2nd image)
   useEffect(() => {
     if (!hovered || count <= 1) return;
     const timer = window.setInterval(() => {
-      setActiveIdx((prev) => {
+      setHoverIdx((prev) => {
         if (count === 2) return 1;
         return prev + 1 >= count ? 1 : prev + 1;
       });
@@ -69,12 +86,12 @@ export function ProductCardMedia({
   const handleMouseEnter = () => {
     if (count <= 1) return;
     setHovered(true);
-    setActiveIdx(1);
+    setHoverIdx(1);
   };
 
   const handleMouseLeave = () => {
     setHovered(false);
-    setActiveIdx(0);
+    setHoverIdx(0);
   };
 
   const handleTouchStart = (e: React.TouchEvent) => {
@@ -86,16 +103,15 @@ export function ProductCardMedia({
   const handleTouchEnd = (e: React.TouchEvent) => {
     const start = touchStartRef.current;
     touchStartRef.current = null;
-    if (!start || count <= 1) return;
+    if (!start || !isLooping) return;
     const t = e.changedTouches[0];
     const dx = t.clientX - start.x;
     const dy = t.clientY - start.y;
     if (Math.abs(dx) > 22 && Math.abs(dx) > Math.abs(dy)) {
       didSwipeRef.current = true;
       setHovered(false);
-      setActiveIdx((prev) =>
-        dx < 0 ? (prev + 1) % count : (prev - 1 + count) % count
-      );
+      if (dx < 0) stepNext();
+      else stepPrev();
     }
   };
 
@@ -108,7 +124,7 @@ export function ProductCardMedia({
     onCardLinkClick?.();
   };
 
-  const safeActiveIdx = activeIdx < count ? activeIdx : 0;
+  const safeHoverIdx = hoverIdx < count ? hoverIdx : 0;
 
   return (
     <div className={className}>
@@ -117,74 +133,112 @@ export function ProductCardMedia({
         onMouseLeave={handleMouseLeave}
         onTouchStart={handleTouchStart}
         onTouchEnd={handleTouchEnd}
-        className="relative aspect-square w-full overflow-hidden rounded-xl bg-white border border-slate-100/80 p-1.5"
+        className="relative aspect-square w-full overflow-hidden rounded-xl bg-white border border-rg-border/80 p-1.5"
       >
         <Link
           href={href}
+          tabIndex={linkTabIndex}
           onClick={handleLinkClick}
           className="block w-full h-full relative"
         >
-          {/* Always render first (main) image */}
-          <Image
-            src={images[0]}
-            alt={alt}
-            fill
-            priority={priority}
-            loading={priority ? undefined : 'lazy'}
-            quality={85}
-            sizes={sizes}
-            onLoad={() => setPrimaryLoaded(true)}
-            className={`object-contain ${paddingClass} transition-opacity duration-300 ${
-              safeActiveIdx === 0 ? 'opacity-100' : 'opacity-0'
-            }`}
-          />
+          {/* Mobile / Cloned Infinite Slide Track */}
+          <div className="md:hidden w-full h-full overflow-hidden">
+            <div
+              onTransitionEnd={handleTransitionEnd}
+              className={`flex w-full h-full ${
+                transitionEnabled ? 'transition-transform duration-300 ease-out' : ''
+              }`}
+              style={{ transform: `translateX(-${trackIndex * 100}%)` }}
+            >
+              {trackItems.map((imgUrl, idx) => {
+                const isDefaultRealSlide = isLooping ? idx === 1 : idx === 0;
+                if (!isDefaultRealSlide && !primaryLoaded) {
+                  return <div key={`ph-${idx}`} className="min-w-full h-full shrink-0" />;
+                }
+                return (
+                  <div
+                    key={`m-${imgUrl}-${idx}`}
+                    className="relative min-w-full h-full shrink-0"
+                  >
+                    <Image
+                      src={imgUrl}
+                      alt={idx === 1 || !isLooping ? alt : `${alt} view`}
+                      fill
+                      priority={priority && isDefaultRealSlide}
+                      loading={priority && isDefaultRealSlide ? undefined : 'eager'}
+                      quality={85}
+                      sizes={sizes}
+                      onLoad={
+                        isDefaultRealSlide ? () => setPrimaryLoaded(true) : undefined
+                      }
+                      className={`object-contain ${paddingClass}`}
+                    />
+                  </div>
+                );
+              })}
+            </div>
+          </div>
 
-          {/* Preload & render extra images only after primary image has loaded */}
-          {primaryLoaded &&
-            images.slice(1).map((imgUrl, idx) => {
-              const targetIdx = idx + 1;
-              return (
-                <Image
-                  key={`${imgUrl}-${targetIdx}`}
-                  src={imgUrl}
-                  alt={`${alt} view ${targetIdx + 1}`}
-                  fill
-                  loading="eager"
-                  quality={85}
-                  sizes={sizes}
-                  className={`object-contain ${paddingClass} transition-opacity duration-300 ${
-                    safeActiveIdx === targetIdx ? 'opacity-100' : 'opacity-0'
-                  }`}
-                />
-              );
-            })}
+          {/* Desktop Stage: 0.8s cross-fade cycling on hover, immediate return to 1st on leave */}
+          <div className="hidden md:block w-full h-full relative">
+            <Image
+              src={safeImages[0]}
+              alt={alt}
+              fill
+              priority={priority}
+              loading={priority ? undefined : 'lazy'}
+              quality={85}
+              sizes={sizes}
+              onLoad={() => setPrimaryLoaded(true)}
+              className={`object-contain ${paddingClass} transition-opacity duration-300 ${
+                !hovered || safeHoverIdx === 0 ? 'opacity-100' : 'opacity-0'
+              }`}
+            />
+            {primaryLoaded &&
+              safeImages.slice(1).map((imgUrl, idx) => {
+                const realIdx = idx + 1;
+                return (
+                  <Image
+                    key={`d-${imgUrl}-${realIdx}`}
+                    src={imgUrl}
+                    alt={`${alt} view ${realIdx + 1}`}
+                    fill
+                    loading="eager"
+                    quality={85}
+                    sizes={sizes}
+                    className={`object-contain ${paddingClass} transition-opacity duration-300 ${
+                      hovered && safeHoverIdx === realIdx ? 'opacity-100' : 'opacity-0'
+                    }`}
+                  />
+                );
+              })}
+          </div>
         </Link>
 
         {badges}
         {topRight}
       </div>
 
-      {/* Mobile Dots (only when product has > 1 image) */}
-      {count > 1 && (
+        {/* Dots under image (mobile only, when product has > 1 image) */}
+      {isLooping && (
         <div
           className="flex md:hidden items-center justify-center gap-1 pt-1.5"
           aria-label="Product card image switcher"
         >
-          {images.map((_, idx) => (
+          {safeImages.map((_, idx) => (
             <button
               key={`card-dot-${idx}`}
               type="button"
               onClick={(e) => {
                 e.preventDefault();
                 e.stopPropagation();
-                setHovered(false);
-                setActiveIdx(idx);
+                goTo(idx);
               }}
               aria-label={`View image ${idx + 1}`}
               className={`h-1.5 rounded-full transition-all ${
-                idx === safeActiveIdx
-                  ? 'w-3.5 bg-[#0D5BC6]'
-                  : 'w-1.5 bg-slate-300'
+                idx === sliderActiveIdx
+                  ? 'w-3.5 bg-rg-accent'
+                  : 'w-1.5 bg-rg-border'
               }`}
             />
           ))}
@@ -195,11 +249,10 @@ export function ProductCardMedia({
 }
 
 /**
- * Brand-store product card:
- * - Square white background image (object-contain) with 0.8s desktop hover cycling & mobile swipe/dots
- * - Discount badge, optional star rating, wishlist heart
- * - Price + strikethrough MRP
- * - Equal-size "Add to Cart" and plain `<a href>` "Buy Now" buttons
+ * Rose Gold Brand Product Card:
+ * - Square white image area with object-fit: contain (0.8s desktop hover cycle + mobile cloned swipe loop)
+ * - Red NEW and discount badges
+ * - Playfair/Poppins typography, #8C4650 Add to Cart, WhatsApp #1FAA59 Buy Now
  * - Zero admin/management controls on public storefront
  */
 export function ProductCard({
@@ -249,12 +302,15 @@ export function ProductCard({
 
   if (layout === 'list') {
     return (
-      <article className="group flex gap-3.5 rounded-2xl border border-slate-100 bg-white p-3 shadow-sm hover:shadow-md transition-all">
+      <article
+        data-product-id={product.id}
+        className="group flex gap-3.5 rounded-2xl border border-rg-border bg-white p-3 shadow-sm hover:shadow-md transition-all"
+      >
         <ProductCardMedia
           images={cardImages}
           alt={product.name}
           href={productHref}
-          sizes="120px"
+          sizes="140px"
           className="w-28 shrink-0"
           paddingClass="p-1"
           topRight={
@@ -262,11 +318,11 @@ export function ProductCard({
               type="button"
               onClick={() => toggleWishlist(product)}
               aria-label={wishlisted ? 'Remove from wishlist' : 'Add to wishlist'}
-              className="absolute top-1.5 right-1.5 p-1 rounded-full bg-white/90 shadow-xs text-slate-500 hover:text-red-500 z-10"
+              className="absolute top-1.5 right-1.5 p-1 rounded-full bg-white/95 border border-rg-border/60 shadow-xs text-rg-muted hover:text-rg-badge z-10"
             >
               <Heart
                 className={`w-3.5 h-3.5 ${
-                  wishlisted ? 'fill-red-500 text-red-500' : ''
+                  wishlisted ? 'fill-rg-badge text-rg-badge' : ''
                 }`}
               />
             </button>
@@ -276,21 +332,21 @@ export function ProductCard({
         <div className="flex-1 min-w-0 flex flex-col">
           <Link
             href={productHref}
-            className="text-sm font-bold text-[#0A2558] line-clamp-2 hover:text-[#0D5BC6]"
+            className="text-sm font-bold text-rg-rosewood line-clamp-2 hover:text-rg-accent"
           >
             {product.name}
           </Link>
           <div className="mt-1 flex items-baseline gap-2 flex-wrap">
-            <span className="text-base font-extrabold text-[#0D5BC6]">
+            <span className="text-base font-extrabold text-rg-accent">
               {formatINR(product.price)}
             </span>
             {discountPct && product.mrp && (
               <>
-                <span className="text-xs text-slate-400 line-through">
+                <span className="text-xs text-rg-muted line-through">
                   {formatINR(product.mrp)}
                 </span>
-                <span className="text-[11px] font-bold text-emerald-600">
-                  {discountPct}% off
+                <span className="text-[11px] font-bold text-rg-badge">
+                  {discountPct}% OFF
                 </span>
               </>
             )}
@@ -300,12 +356,12 @@ export function ProductCard({
               type="button"
               disabled={!product.in_stock}
               onClick={handleAddToCart}
-              className={`h-9 rounded-lg text-xs font-bold inline-flex items-center justify-center gap-1 ${
+              className={`h-9 rounded-lg text-xs font-bold inline-flex items-center justify-center gap-1 transition-colors ${
                 !product.in_stock
-                  ? 'bg-slate-200 text-slate-500'
+                  ? 'bg-rg-tile text-rg-muted cursor-not-allowed'
                   : justAdded
-                    ? 'bg-emerald-600 text-white'
-                    : 'bg-[#0D5BC6] text-white'
+                    ? 'bg-rg-wa text-white'
+                    : 'bg-rg-primary hover:bg-rg-primary-hover text-white'
               }`}
             >
               <ShoppingCart className="w-3.5 h-3.5" />
@@ -315,7 +371,7 @@ export function ProductCard({
               href={buyNowHref}
               target={isMobile ? undefined : '_blank'}
               rel={isMobile ? undefined : 'noopener noreferrer'}
-              className="h-9 rounded-lg bg-[#25D366] text-white text-xs font-bold inline-flex items-center justify-center gap-1"
+              className="h-9 rounded-lg bg-rg-wa hover:bg-rg-wa-hover text-white text-xs font-bold inline-flex items-center justify-center gap-1 transition-colors"
             >
               <WhatsAppIcon className="w-3.5 h-3.5" />
               <span>Buy Now</span>
@@ -327,31 +383,34 @@ export function ProductCard({
   }
 
   return (
-    <article className="group flex flex-col rounded-2xl border border-slate-100 bg-white p-3 sm:p-4 shadow-sm hover:shadow-md transition-all duration-200">
+    <article
+      data-product-id={product.id}
+      className="group flex flex-col rounded-2xl border border-rg-border bg-white p-3 sm:p-4 shadow-sm hover:shadow-md transition-all duration-200"
+    >
       <ProductCardMedia
         images={cardImages}
         alt={product.name}
         href={productHref}
-        sizes="(max-width: 640px) 200px, 400px"
+        sizes="(max-width: 640px) 250px, 500px"
         className="mb-3"
         paddingClass="p-1.5"
         badges={
           <div className="absolute top-2 left-2 flex flex-col gap-1 items-start z-10 pointer-events-none">
             {showNewBadge && (
-              <span className="px-2 py-0.5 rounded-full bg-red-600 text-white text-[10px] font-extrabold tracking-wide shadow-xs">
+              <span className="px-2 py-0.5 rounded-full bg-rg-badge text-white text-[10px] font-extrabold tracking-wide shadow-xs">
                 NEW
               </span>
             )}
             {!product.in_stock ? (
-              <span className="px-2 py-0.5 rounded-full bg-red-600 text-white text-[10px] font-bold">
+              <span className="px-2 py-0.5 rounded-full bg-rg-badge text-white text-[10px] font-bold">
                 Out of Stock
               </span>
             ) : discountPct ? (
-              <span className="px-2 py-0.5 rounded-full bg-emerald-600 text-white text-[10px] font-bold">
+              <span className="px-2 py-0.5 rounded-full bg-rg-badge text-white text-[10px] font-bold">
                 {discountPct}% OFF
               </span>
             ) : product.is_placeholder ? (
-              <span className="px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 text-[10px] font-bold">
+              <span className="px-2 py-0.5 rounded-full bg-rg-tile text-rg-rosewood text-[10px] font-bold">
                 Sample Item
               </span>
             ) : null}
@@ -362,10 +421,10 @@ export function ProductCard({
             type="button"
             onClick={() => toggleWishlist(product)}
             aria-label={wishlisted ? 'Remove from wishlist' : 'Add to wishlist'}
-            className="absolute top-2 right-2 p-1.5 rounded-full bg-white/95 border border-slate-100 shadow-xs text-slate-500 hover:text-red-500 transition-colors z-10"
+            className="absolute top-2 right-2 p-1.5 rounded-full bg-white/95 border border-rg-border shadow-xs text-rg-muted hover:text-rg-badge transition-colors z-10"
           >
             <Heart
-              className={`w-4 h-4 ${wishlisted ? 'fill-red-500 text-red-500' : ''}`}
+              className={`w-4 h-4 ${wishlisted ? 'fill-rg-badge text-rg-badge' : ''}`}
             />
           </button>
         }
@@ -374,27 +433,27 @@ export function ProductCard({
       <div className="flex-1 flex flex-col">
         <Link
           href={productHref}
-          className="text-xs sm:text-[15px] font-semibold text-[#0A2558] line-clamp-2 min-h-[2.25rem] sm:min-h-[2.6rem] leading-snug hover:text-[#0D5BC6] transition-colors"
+          className="text-xs sm:text-[15px] font-semibold text-rg-rosewood line-clamp-2 min-h-[2.25rem] sm:min-h-[2.6rem] leading-snug hover:text-rg-accent transition-colors"
         >
           {product.name}
         </Link>
 
         {product.rating_count > 0 && (
-          <div className="mt-1 inline-flex items-center gap-1 text-[11px] font-bold text-amber-600">
-            <Star className="w-3.5 h-3.5 fill-amber-400 text-amber-400" />
+          <div className="mt-1 inline-flex items-center gap-1 text-[11px] font-bold text-amber-700">
+            <Star className="w-3.5 h-3.5 fill-amber-500 text-amber-500" />
             <span>{product.rating_avg.toFixed(1)}</span>
-            <span className="text-slate-400 font-normal">
+            <span className="text-rg-muted font-normal">
               ({product.rating_count})
             </span>
           </div>
         )}
 
         <div className="mt-1.5 flex items-baseline gap-1.5 flex-wrap">
-          <span className="text-base sm:text-lg font-extrabold text-[#0D5BC6]">
+          <span className="text-base sm:text-lg font-extrabold text-rg-accent">
             {formatINR(product.price)}
           </span>
           {discountPct && product.mrp && (
-            <span className="text-[11px] sm:text-xs text-slate-400 line-through">
+            <span className="text-[11px] sm:text-xs text-rg-muted line-through">
               {formatINR(product.mrp)}
             </span>
           )}
@@ -407,10 +466,10 @@ export function ProductCard({
             onClick={handleAddToCart}
             className={`h-9 sm:h-10 w-full inline-flex items-center justify-center gap-1 px-1.5 sm:px-2.5 rounded-lg sm:rounded-xl font-bold text-[11px] sm:text-xs transition-all cursor-pointer whitespace-nowrap ${
               !product.in_stock
-                ? 'bg-slate-200 text-slate-500 cursor-not-allowed'
+                ? 'bg-rg-tile text-rg-muted cursor-not-allowed'
                 : justAdded
-                  ? 'bg-emerald-600 text-white'
-                  : 'bg-[#0D5BC6] hover:bg-[#0A4AA3] text-white'
+                  ? 'bg-rg-wa text-white'
+                  : 'bg-rg-primary hover:bg-rg-primary-hover text-white'
             }`}
           >
             {justAdded ? (
@@ -431,13 +490,13 @@ export function ProductCard({
               href={buyNowHref}
               target={isMobile ? undefined : '_blank'}
               rel={isMobile ? undefined : 'noopener noreferrer'}
-              className="h-9 sm:h-10 w-full inline-flex items-center justify-center gap-1 px-1.5 sm:px-2.5 rounded-lg sm:rounded-xl font-bold text-[11px] sm:text-xs bg-[#25D366] hover:bg-[#1EBE5D] text-white transition-colors whitespace-nowrap"
+              className="h-9 sm:h-10 w-full inline-flex items-center justify-center gap-1 px-1.5 sm:px-2.5 rounded-lg sm:rounded-xl font-bold text-[11px] sm:text-xs bg-rg-wa hover:bg-rg-wa-hover text-white transition-colors whitespace-nowrap"
             >
               <WhatsAppIcon className="w-3.5 h-3.5 shrink-0" />
               <span>Buy Now</span>
             </a>
           ) : (
-            <span className="h-9 sm:h-10 w-full inline-flex items-center justify-center gap-1 px-1.5 sm:px-2.5 rounded-lg sm:rounded-xl font-bold text-[11px] sm:text-xs bg-slate-100 text-slate-400 cursor-not-allowed whitespace-nowrap">
+            <span className="h-9 sm:h-10 w-full inline-flex items-center justify-center gap-1 px-1.5 sm:px-2.5 rounded-lg sm:rounded-xl font-bold text-[11px] sm:text-xs bg-rg-tile text-rg-muted cursor-not-allowed whitespace-nowrap">
               <WhatsAppIcon className="w-3.5 h-3.5 shrink-0" />
               <span>Buy Now</span>
             </span>

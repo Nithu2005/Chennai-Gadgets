@@ -79,38 +79,38 @@ export default function CustomerAccountPage() {
   };
 
   return (
-    <div className="min-h-screen flex flex-col bg-white">
+    <div className="min-h-screen flex flex-col bg-rg-blush text-rg-rosewood">
       <StoreHeader />
 
       <main className="flex-1 max-w-4xl w-full mx-auto px-4 sm:px-6 py-8 space-y-6">
-        <nav className="text-xs sm:text-sm text-slate-500 flex items-center gap-2">
-          <Link href="/" className="font-semibold text-[#0D5BC6] hover:underline">
+        <nav className="text-xs sm:text-sm text-rg-muted flex items-center gap-2">
+          <Link href="/" className="font-semibold text-rg-accent hover:underline">
             Home
           </Link>
           <span>/</span>
-          <span className="text-[#0A2558] font-medium">My Account</span>
+          <span className="text-rg-rosewood font-medium">My Account</span>
         </nav>
 
         <div className="grid grid-cols-1 md:grid-cols-12 gap-6">
-          <div className="md:col-span-6 rounded-2xl border border-slate-200 bg-[#F9FBFF] p-6 space-y-4">
+          <div className="md:col-span-6 rounded-2xl border border-rg-border bg-white p-6 space-y-4 shadow-xs">
             <div className="flex items-center gap-2.5">
-              <User className="w-5 h-5 text-[#0D5BC6]" />
-              <h1 className="text-xl font-extrabold text-[#0A2558]">
+              <User className="w-5 h-5 text-rg-accent" />
+              <h1 className="font-heading text-xl font-bold text-rg-rosewood">
                 Customer Account
               </h1>
             </div>
 
             {loading ? (
-              <div className="h-24 rounded-xl bg-slate-100 animate-pulse" />
+              <div className="h-24 rounded-xl bg-rg-tile animate-pulse" />
             ) : userEmail ? (
               <div className="space-y-3">
-                <p className="text-sm text-[#0A2558]">
+                <p className="text-sm text-rg-rosewood">
                   Signed in as <span className="font-bold">{userEmail}</span>
                 </p>
                 <button
                   type="button"
                   onClick={handleSignOut}
-                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl border border-slate-200 bg-white text-xs font-bold text-[#0A2558]"
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl border border-rg-border bg-rg-blush text-xs font-bold text-rg-rosewood"
                 >
                   <LogOut className="w-4 h-4" />
                   <span>Sign Out</span>
@@ -118,11 +118,11 @@ export default function CustomerAccountPage() {
               </div>
             ) : (
               <form onSubmit={handleSendOtp} className="space-y-3">
-                <p className="text-xs text-slate-600">
+                <p className="text-xs text-rg-muted-on-white">
                   Guest checkout is always available. Optionally sign in with an email link to view your order history and saved addresses.
                 </p>
                 {msg && (
-                  <p className="rounded-xl bg-[#EEF4FF] text-[#0D5BC6] p-3 text-xs font-semibold">
+                  <p className="rounded-xl bg-rg-tile text-rg-accent p-3 text-xs font-semibold">
                     {msg}
                   </p>
                 )}
@@ -134,12 +134,12 @@ export default function CustomerAccountPage() {
                       value={email}
                       onChange={(e) => setEmail(e.target.value)}
                       placeholder="you@example.com"
-                      className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 bg-white text-sm"
+                      className="w-full px-3.5 py-2.5 rounded-xl border border-rg-border bg-white text-sm text-rg-rosewood"
                     />
                     <button
                       type="submit"
                       disabled={sending}
-                      className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#0D5BC6] text-white text-xs sm:text-sm font-bold"
+                      className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-rg-primary hover:bg-rg-primary-hover text-white text-xs sm:text-sm font-bold"
                     >
                       {sending && <Loader2 className="w-4 h-4 animate-spin" />}
                       <span>Send One-Tap Sign-In Link</span>
@@ -150,28 +150,28 @@ export default function CustomerAccountPage() {
             )}
           </div>
 
-          <div className="md:col-span-6 rounded-2xl border border-slate-200 bg-white p-6 space-y-3">
+          <div className="md:col-span-6 rounded-2xl border border-rg-border bg-white p-6 space-y-3 shadow-xs">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
-                <Heart className="w-5 h-5 text-red-500" />
-                <h2 className="text-lg font-extrabold text-[#0A2558]">
+                <Heart className="w-5 h-5 text-rg-badge" />
+                <h2 className="font-heading text-lg font-bold text-rg-rosewood">
                   Wishlist ({wishlistProducts.length})
                 </h2>
               </div>
               <Link
                 href="/wishlist"
-                className="text-xs font-bold text-[#0D5BC6] hover:underline"
+                className="text-xs font-bold text-rg-accent hover:underline"
               >
                 View All →
               </Link>
             </div>
-            <p className="text-xs text-slate-500">
+            <p className="text-xs text-rg-muted-on-white">
               Your guest wishlist is saved safely on this browser so you never lose your favourite gadgets.
             </p>
             <div className="pt-2">
               <Link
                 href="/track-order"
-                className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[#EEF4FF] text-[#0D5BC6] text-xs font-bold"
+                className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-rg-tile text-rg-accent text-xs font-bold border border-rg-border hover:border-rg-accent"
               >
                 <Package className="w-4 h-4" />
                 <span>Track an Order by ID &amp; Phone</span>
@@ -181,26 +181,26 @@ export default function CustomerAccountPage() {
         </div>
 
         {userEmail && (
-          <section className="rounded-2xl border border-slate-200 bg-white p-6 space-y-4">
-            <h2 className="text-lg font-extrabold text-[#0A2558]">Order History</h2>
+          <section className="rounded-2xl border border-rg-border bg-white p-6 space-y-4">
+            <h2 className="font-heading text-lg font-bold text-rg-rosewood">Order History</h2>
             {orders.length === 0 ? (
-              <p className="text-xs text-slate-500">
+              <p className="text-xs text-rg-muted-on-white">
                 No linked orders yet. You can also track any guest order via Track Order.
               </p>
             ) : (
-              <div className="divide-y divide-slate-100">
+              <div className="divide-y divide-rg-border/70">
                 {orders.map((ord) => (
                   <div key={ord.id} className="py-3 flex items-center justify-between text-sm">
                     <div>
-                      <p className="font-bold font-mono text-[#0A2558]">
+                      <p className="font-bold font-mono text-rg-rosewood">
                         {ord.order_number}
                       </p>
-                      <p className="text-xs text-slate-500">
+                      <p className="text-xs text-rg-muted-on-white">
                         {ord.shipping_address}, {ord.city} - {ord.pincode}
                       </p>
                     </div>
                     <div className="text-right">
-                      <p className="font-extrabold text-[#0D5BC6]">
+                      <p className="font-extrabold text-rg-accent">
                         {formatINR(ord.total_amount)}
                       </p>
                       <span className="text-xs font-bold text-emerald-700">

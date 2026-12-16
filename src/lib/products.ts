@@ -34,7 +34,8 @@ export async function fetchPublicProducts(): Promise<PublicProductsResult> {
   const { data, error } = await supabase
     .from('products')
     .select('*')
-    .order('created_at', { ascending: false });
+    .order('created_at', { ascending: false })
+    .order('id', { ascending: true });
 
   if (error) {
     return {

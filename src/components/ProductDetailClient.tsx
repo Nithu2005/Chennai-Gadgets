@@ -32,6 +32,8 @@ import { WhatsAppIcon } from '@/components/StoreLogo';
 import { WhatsAppFallbackNote } from '@/components/WhatsAppFallbackNote';
 import { useCart } from '@/context/CartContext';
 import { useStoreCustomer } from '@/context/StoreCustomerContext';
+import { useInfiniteSlider } from '@/hooks/useInfiniteSlider';
+import { usePreservedRowScroll } from '@/hooks/usePreservedRowScroll';
 import { useWhatsAppLink } from '@/hooks/useWhatsAppLink';
 import { calculateDiscountPercent, formatINR } from '@/lib/format';
 import {
@@ -120,7 +122,6 @@ export function ProductDetailClient({
 
   const [quantity, setQuantity] = useState(1);
   const [justAdded, setJustAdded] = useState(false);
-  const [activeImageIndex, setActiveImageIndex] = useState(0);
   const [lightboxOpen, setLightboxOpen] = useState(false);
   const [zoomScale, setZoomScale] = useState(1);
   const [panOffset, setPanOffset] = useState({ x: 0, y: 0 });
@@ -180,16 +181,33 @@ export function ProductDetailClient({
     return Array.from(new Set(rawList.filter(Boolean))).slice(0, 5);
   }, [product.images, product.image_url, product.extra_images]);
 
+  // Infinite bidirectional cloned-slide controllers (main gallery + lightbox)
+  const mainSlider = useInfiniteSlider(allImages, 300);
+  const lightboxSlider = useInfiniteSlider(allImages, 300);
+
+  const activeImageIndex = mainSlider.activeIndex;
+  const lightboxActiveIndex = lightboxSlider.activeIndex;
+
+  const resetZoom = useCallback(() => {
+    setZoomScale(1);
+    setPanOffset({ x: 0, y: 0 });
+  }, []);
+
+  const openLightboxAt = useCallback(
+    (idx: number) => {
+      lightboxSlider.goTo(idx);
+      resetZoom();
+      setLightboxOpen(true);
+    },
+    [lightboxSlider, resetZoom]
+  );
+
   const selectImageIndex = useCallback(
     (nextIndex: number) => {
-      if (allImages.length === 0) return;
-      const normalized =
-        ((nextIndex % allImages.length) + allImages.length) % allImages.length;
-      setActiveImageIndex(normalized);
-      setZoomScale(1);
-      setPanOffset({ x: 0, y: 0 });
+      mainSlider.goTo(nextIndex);
+      resetZoom();
     },
-    [allImages.length]
+    [mainSlider, resetZoom]
   );
 
   const nextImageIndex =
@@ -220,6 +238,16 @@ export function ProductDetailClient({
     () => recentlyViewed.filter((p) => p.id !== product.id).slice(0, 8),
     [recentlyViewed, product.id]
   );
+
+  const similarScroll = usePreservedRowScroll(`similar-${product.id}`, {
+    itemCount: similarProducts.length,
+    disabled: similarProducts.length === 0,
+  });
+
+  const recentScroll = usePreservedRowScroll('recently-viewed', {
+    itemCount: otherRecentlyViewed.length,
+    disabled: otherRecentlyViewed.length === 0,
+  });
 
   const handleAddToCart = () => {
     if (!product.in_stock) return;
@@ -289,19 +317,22 @@ export function ProductDetailClient({
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         setLightboxOpen(false);
-        setZoomScale(1);
-        setPanOffset({ x: 0, y: 0 });
+        resetZoom();
       }
       if (e.key === 'ArrowRight' && allImages.length > 1) {
-        selectImageIndex(activeImageIndex + 1);
+        lightboxSlider.stepNext();
+        mainSlider.stepNext();
+        resetZoom();
       }
       if (e.key === 'ArrowLeft' && allImages.length > 1) {
-        selectImageIndex(activeImageIndex - 1);
+        lightboxSlider.stepPrev();
+        mainSlider.stepPrev();
+        resetZoom();
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [lightboxOpen, allImages.length, activeImageIndex, selectImageIndex]);
+  }, [lightboxOpen, allImages.length, lightboxSlider, mainSlider, resetZoom]);
 
   const jsonLd = {
     '@context': 'https://schema.org',
@@ -330,7 +361,7 @@ export function ProductDetailClient({
   };
 
   return (
-    <div className="min-h-screen flex flex-col bg-white">
+    <div className="min-h-screen flex flex-col bg-rg-blush text-rg-rosewood">
       <StoreHeader announcements={settings.announcements} />
 
       <script
@@ -342,11 +373,11 @@ export function ProductDetailClient({
         {/* Breadcrumb */}
         <nav
           aria-label="Breadcrumb"
-          className="flex items-center gap-2 text-xs sm:text-sm text-slate-500 overflow-x-auto whitespace-nowrap"
+          className="flex items-center gap-2 text-xs sm:text-sm text-rg-muted overflow-x-auto whitespace-nowrap"
         >
           <Link
             href="/"
-            className="inline-flex items-center gap-1.5 font-semibold text-[#0D5BC6] hover:underline shrink-0"
+            className="inline-flex items-center gap-1.5 font-semibold text-rg-accent hover:underline shrink-0"
           >
             <ArrowLeft className="w-4 h-4" />
             <span>Home</span>
@@ -354,19 +385,19 @@ export function ProductDetailClient({
           <span>/</span>
           <Link
             href={getCategoryPathFromName(product.category)}
-            className="hover:text-[#0A2558] shrink-0"
+            className="hover:text-rg-rosewood shrink-0"
           >
             {product.category}
           </Link>
           <span>/</span>
-          <span className="truncate text-[#0A2558] font-medium">{product.name}</span>
+          <span className="truncate text-rg-rosewood font-medium">{product.name}</span>
         </nav>
 
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-10 items-start">
           {/* 1. Image Gallery */}
           <div className="lg:col-span-6 lg:sticky lg:top-28 space-y-3">
             <div
-              className="relative aspect-square w-full overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-xs touch-pan-y"
+              className="relative aspect-square w-full overflow-hidden rounded-2xl border border-rg-border bg-white shadow-xs touch-pan-y"
               onTouchStart={(e) => {
                 if (e.touches.length === 1) {
                   galleryTouchRef.current = {
@@ -382,44 +413,51 @@ export function ProductDetailClient({
                 const dy = touch.clientY - galleryTouchRef.current.y;
                 galleryTouchRef.current = null;
                 if (Math.abs(dx) > 40 && Math.abs(dx) > Math.abs(dy)) {
-                  selectImageIndex(
-                    dx < 0 ? activeImageIndex + 1 : activeImageIndex - 1
-                  );
+                  if (dx < 0) {
+                    mainSlider.stepNext();
+                  } else {
+                    mainSlider.stepPrev();
+                  }
+                  resetZoom();
                 }
               }}
             >
-              {/* Slide Track: preloads next/prev image for instant switching */}
+              {/* Bidirectionally cloned Slide Track: zero rewind glitch */}
               <div
-                className="flex h-full w-full transition-transform duration-300 ease-out"
-                style={{ transform: `translateX(-${activeImageIndex * 100}%)` }}
+                onTransitionEnd={mainSlider.handleTransitionEnd}
+                className={`flex h-full w-full ${
+                  mainSlider.transitionEnabled
+                    ? 'transition-transform duration-300 ease-out'
+                    : ''
+                }`}
+                style={{ transform: `translateX(-${mainSlider.trackIndex * 100}%)` }}
               >
-                {allImages.map((imgUrl, idx) => {
+                {mainSlider.trackItems.map((imgUrl, idx) => {
+                  const realIdx = mainSlider.isLooping
+                    ? (idx - 1 + allImages.length) % allImages.length
+                    : idx;
                   const shouldPreload =
-                    idx === 0 ||
-                    idx === activeImageIndex ||
-                    idx === nextImageIndex ||
-                    idx === prevImageIndex;
+                    realIdx === 0 ||
+                    realIdx === activeImageIndex ||
+                    realIdx === nextImageIndex ||
+                    realIdx === prevImageIndex;
                   return (
                     <button
-                      key={`${imgUrl}-${idx}`}
+                      key={`main-slide-${idx}-${imgUrl}`}
                       type="button"
-                      onClick={() => {
-                        setZoomScale(1);
-                        setPanOffset({ x: 0, y: 0 });
-                        setLightboxOpen(true);
-                      }}
-                      aria-label={`Open zoom view for image ${idx + 1}`}
+                      onClick={() => openLightboxAt(activeImageIndex)}
+                      aria-label={`Open zoom view for image ${realIdx + 1}`}
                       className="relative min-w-full h-full bg-white p-4 sm:p-6 cursor-zoom-in block shrink-0"
                     >
                       <Image
                         src={imgUrl}
                         alt={
-                          idx === 0
+                          realIdx === 0
                             ? product.name
-                            : `${product.name} view ${idx + 1}`
+                            : `${product.name} view ${realIdx + 1}`
                         }
                         fill
-                        priority={idx === 0}
+                        priority={idx === 0 || (mainSlider.isLooping && idx === 1)}
                         loading={shouldPreload ? 'eager' : 'lazy'}
                         quality={85}
                         sizes="(max-width: 1024px) 100vw, 1200px"
@@ -437,10 +475,11 @@ export function ProductDetailClient({
                     type="button"
                     onClick={(e) => {
                       e.stopPropagation();
-                      selectImageIndex(activeImageIndex - 1);
+                      mainSlider.stepPrev();
+                      resetZoom();
                     }}
                     aria-label="Previous product image"
-                    className="hidden sm:flex items-center justify-center absolute left-3 top-1/2 -translate-y-1/2 w-10 h-10 rounded-full bg-white/95 border border-slate-200 text-[#0A2558] shadow-sm hover:bg-[#EEF4FF] hover:text-[#0D5BC6] z-10"
+                    className="hidden sm:flex items-center justify-center absolute left-3 top-1/2 -translate-y-1/2 w-10 h-10 rounded-full bg-white/95 border border-rg-border text-rg-rosewood shadow-sm hover:bg-rg-tile hover:text-rg-accent z-10"
                   >
                     <ChevronLeft className="w-5 h-5" />
                   </button>
@@ -448,10 +487,11 @@ export function ProductDetailClient({
                     type="button"
                     onClick={(e) => {
                       e.stopPropagation();
-                      selectImageIndex(activeImageIndex + 1);
+                      mainSlider.stepNext();
+                      resetZoom();
                     }}
                     aria-label="Next product image"
-                    className="hidden sm:flex items-center justify-center absolute right-3 top-1/2 -translate-y-1/2 w-10 h-10 rounded-full bg-white/95 border border-slate-200 text-[#0A2558] shadow-sm hover:bg-[#EEF4FF] hover:text-[#0D5BC6] z-10"
+                    className="hidden sm:flex items-center justify-center absolute right-3 top-1/2 -translate-y-1/2 w-10 h-10 rounded-full bg-white/95 border border-rg-border text-rg-rosewood shadow-sm hover:bg-rg-tile hover:text-rg-accent z-10"
                   >
                     <ChevronRight className="w-5 h-5" />
                   </button>
@@ -461,14 +501,10 @@ export function ProductDetailClient({
               {/* Tap to Zoom Pill */}
               <button
                 type="button"
-                onClick={() => {
-                  setZoomScale(1);
-                  setPanOffset({ x: 0, y: 0 });
-                  setLightboxOpen(true);
-                }}
-                className="absolute bottom-3 right-3 inline-flex items-center gap-1.5 rounded-full bg-white/95 border border-slate-200 px-3 py-1.5 text-xs font-semibold text-[#0A2558] shadow-xs z-10"
+                onClick={() => openLightboxAt(activeImageIndex)}
+                className="absolute bottom-3 right-3 inline-flex items-center gap-1.5 rounded-full bg-white/95 border border-rg-border px-3 py-1.5 text-xs font-semibold text-rg-rosewood shadow-xs z-10"
               >
-                <ZoomIn className="w-3.5 h-3.5 text-[#0D5BC6]" />
+                <ZoomIn className="w-3.5 h-3.5 text-rg-accent" />
                 <span>Tap to Zoom</span>
               </button>
 
@@ -478,10 +514,10 @@ export function ProductDetailClient({
                   type="button"
                   onClick={() => toggleWishlist(product)}
                   aria-label={wishlisted ? 'Remove from wishlist' : 'Add to wishlist'}
-                  className="p-2.5 rounded-full bg-white/95 border border-slate-200 shadow-xs text-slate-600 hover:text-red-500"
+                  className="p-2.5 rounded-full bg-white/95 border border-rg-border shadow-xs text-rg-muted-on-white hover:text-rg-badge"
                 >
                   <Heart
-                    className={`w-4 h-4 ${wishlisted ? 'fill-red-500 text-red-500' : ''}`}
+                    className={`w-4 h-4 ${wishlisted ? 'fill-rg-badge text-rg-badge' : ''}`}
                   />
                 </button>
                 <a
@@ -489,7 +525,7 @@ export function ProductDetailClient({
                   target={isMobile ? undefined : '_blank'}
                   rel={isMobile ? undefined : 'noopener noreferrer'}
                   aria-label="Share on WhatsApp"
-                  className="p-2.5 rounded-full bg-white/95 border border-slate-200 shadow-xs text-slate-600 hover:text-[#0D5BC6]"
+                  className="p-2.5 rounded-full bg-white/95 border border-rg-border shadow-xs text-rg-muted-on-white hover:text-rg-accent"
                 >
                   <Share2 className="w-4 h-4" />
                 </a>
@@ -510,8 +546,8 @@ export function ProductDetailClient({
                     aria-label={`Go to image ${idx + 1}`}
                     className={`h-2 rounded-full transition-all ${
                       idx === activeImageIndex
-                        ? 'w-5 bg-[#0D5BC6]'
-                        : 'w-2 bg-slate-300'
+                        ? 'w-5 bg-rg-accent'
+                        : 'w-2 bg-rg-border'
                     }`}
                   />
                 ))}
@@ -531,8 +567,8 @@ export function ProductDetailClient({
                       aria-label={`View image ${idx + 1}`}
                       className={`relative w-16 h-16 sm:w-20 sm:h-20 rounded-xl overflow-hidden bg-white border-2 shrink-0 p-1 transition-all ${
                         selected
-                          ? 'border-[#0D5BC6] ring-2 ring-[#0D5BC6]/20'
-                          : 'border-slate-200 hover:border-slate-300'
+                          ? 'border-rg-accent ring-2 ring-rg-accent/20'
+                          : 'border-rg-border hover:border-rg-accent/60'
                       }`}
                     >
                       <Image
@@ -553,13 +589,14 @@ export function ProductDetailClient({
           {/* Right Column */}
           <div className="lg:col-span-6 space-y-5">
             {/* 2. Title & Rating */}
+            <div className="rounded-2xl border border-rg-border bg-white p-5 sm:p-6 space-y-5 shadow-xs">
             <div>
               {product.brand && (
-                <p className="text-xs font-bold uppercase tracking-wider text-[#0D5BC6] mb-1">
+                <p className="text-xs font-bold uppercase tracking-wider text-rg-accent mb-1">
                   {product.brand}
                 </p>
               )}
-              <h1 className="text-xl sm:text-2xl lg:text-[28px] font-extrabold text-[#0A2558] leading-snug line-clamp-2 sm:line-clamp-none">
+              <h1 className="font-heading text-xl sm:text-2xl lg:text-[28px] font-bold text-rg-rosewood leading-snug line-clamp-2 sm:line-clamp-none">
                 {product.name}
               </h1>
 
@@ -573,7 +610,7 @@ export function ProductDetailClient({
                     </span>
                     <Star className="w-3 h-3 fill-white" />
                   </span>
-                  <span className="text-xs text-slate-500 font-medium">
+                  <span className="text-xs text-rg-muted-on-white font-medium">
                     {reviews.length} verified review{reviews.length > 1 ? 's' : ''}
                   </span>
                 </div>
@@ -583,15 +620,15 @@ export function ProductDetailClient({
             {/* 3. Price, MRP, % off & Prepaid 25% Highlight */}
             <div className="space-y-2">
               <div className="flex items-baseline gap-3 flex-wrap">
-                <span className="text-3xl sm:text-4xl font-extrabold text-[#0A2558]">
+                <span className="text-3xl sm:text-4xl font-extrabold text-rg-accent">
                   {formatINR(product.price)}
                 </span>
                 {discountPct && product.mrp && (
                   <>
-                    <span className="text-base sm:text-lg text-slate-400 line-through font-medium">
+                    <span className="text-base sm:text-lg text-rg-muted-on-white line-through font-medium">
                       MRP {formatINR(product.mrp)}
                     </span>
-                    <span className="px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 text-xs sm:text-sm font-extrabold">
+                    <span className="px-2.5 py-1 rounded-full bg-rg-badge text-white text-xs sm:text-sm font-extrabold">
                       {discountPct}% off
                     </span>
                   </>
@@ -599,11 +636,11 @@ export function ProductDetailClient({
               </div>
 
               {prepaidEligible && (
-                <div className="inline-flex items-center gap-2 rounded-xl bg-emerald-50 border border-emerald-200 px-3.5 py-2 text-xs sm:text-sm font-bold text-emerald-800">
-                  <BadgePercent className="w-4 h-4 text-emerald-600 shrink-0" />
+                <div className="inline-flex items-center gap-2 rounded-xl bg-rg-tile border border-rg-border px-3.5 py-2 text-xs sm:text-sm font-bold text-rg-rosewood">
+                  <BadgePercent className="w-4 h-4 text-rg-accent shrink-0" />
                   <span>
                     Extra {prepaidPercent}% OFF on prepaid orders — Pay{' '}
-                    <span className="underline">{formatINR(prepaidPrice)}</span> via UPI/Card!
+                    <span className="underline text-rg-accent">{formatINR(prepaidPrice)}</span> via UPI/Card!
                   </span>
                 </div>
               )}
@@ -629,10 +666,10 @@ export function ProductDetailClient({
               <button
                 type="button"
                 onClick={() => toggleWishlist(product)}
-                className="inline-flex items-center gap-1.5 text-xs font-bold text-[#0A2558] hover:text-red-600"
+                className="inline-flex items-center gap-1.5 text-xs font-bold text-rg-rosewood hover:text-rg-badge"
               >
                 <Heart
-                  className={`w-4 h-4 ${wishlisted ? 'fill-red-500 text-red-500' : ''}`}
+                  className={`w-4 h-4 ${wishlisted ? 'fill-rg-badge text-rg-badge' : ''}`}
                 />
                 <span>{wishlisted ? 'Wishlisted' : 'Add to Wishlist'}</span>
               </button>
@@ -641,24 +678,24 @@ export function ProductDetailClient({
             {/* 5. Desktop Action Buttons + 6. Quantity Selector */}
             {product.in_stock && (
               <div className="flex items-center gap-3.5">
-                <span className="text-sm font-bold text-[#0A2558]">Quantity</span>
-                <div className="inline-flex items-center rounded-xl border border-slate-200 bg-[#F7FAFF]">
+                <span className="text-sm font-bold text-rg-rosewood">Quantity</span>
+                <div className="inline-flex items-center rounded-xl border border-rg-border bg-rg-blush">
                   <button
                     type="button"
                     onClick={() => setQuantity((q) => Math.max(1, q - 1))}
                     aria-label="Decrease quantity"
-                    className="p-2.5 text-[#0A2558] hover:bg-slate-200/70 rounded-l-xl"
+                    className="p-2.5 text-rg-rosewood hover:bg-rg-tile rounded-l-xl"
                   >
                     <Minus className="w-4 h-4" />
                   </button>
-                  <span className="px-4 text-sm font-extrabold text-[#0A2558] min-w-[2.5rem] text-center">
+                  <span className="px-4 text-sm font-extrabold text-rg-rosewood min-w-[2.5rem] text-center">
                     {quantity}
                   </span>
                   <button
                     type="button"
                     onClick={() => setQuantity((q) => q + 1)}
                     aria-label="Increase quantity"
-                    className="p-2.5 text-[#0A2558] hover:bg-slate-200/70 rounded-r-xl"
+                    className="p-2.5 text-rg-rosewood hover:bg-rg-tile rounded-r-xl"
                   >
                     <Plus className="w-4 h-4" />
                   </button>
@@ -674,10 +711,10 @@ export function ProductDetailClient({
                   onClick={handleAddToCart}
                   className={`h-12 w-full inline-flex items-center justify-center gap-2 px-5 rounded-xl font-bold text-sm sm:text-base shadow-sm transition-colors ${
                     !product.in_stock
-                      ? 'bg-slate-200 text-slate-500 cursor-not-allowed'
+                      ? 'bg-rg-tile text-rg-muted cursor-not-allowed'
                       : justAdded
                         ? 'bg-emerald-600 text-white'
-                        : 'bg-[#0D5BC6] hover:bg-[#0A4AA3] text-white'
+                        : 'bg-rg-primary hover:bg-rg-primary-hover text-white'
                   }`}
                 >
                   {justAdded ? (
@@ -698,13 +735,13 @@ export function ProductDetailClient({
                     href={buyNowHref}
                     target={isMobile ? undefined : '_blank'}
                     rel={isMobile ? undefined : 'noopener noreferrer'}
-                    className="h-12 w-full inline-flex items-center justify-center gap-2 px-5 rounded-xl font-bold text-sm sm:text-base shadow-sm bg-[#25D366] hover:bg-[#1EBE5D] text-white transition-colors"
+                    className="h-12 w-full inline-flex items-center justify-center gap-2 px-5 rounded-xl font-bold text-sm sm:text-base shadow-sm bg-rg-wa hover:bg-rg-wa-hover text-white transition-colors"
                   >
                     <WhatsAppIcon className="w-5 h-5 shrink-0" />
                     <span>Buy Now</span>
                   </a>
                 ) : (
-                  <span className="h-12 w-full inline-flex items-center justify-center gap-2 px-5 rounded-xl font-bold text-sm sm:text-base bg-slate-100 text-slate-400 cursor-not-allowed">
+                  <span className="h-12 w-full inline-flex items-center justify-center gap-2 px-5 rounded-xl font-bold text-sm sm:text-base bg-rg-blush text-rg-muted cursor-not-allowed">
                     <WhatsAppIcon className="w-5 h-5 shrink-0" />
                     <span>Buy Now</span>
                   </span>
@@ -715,11 +752,12 @@ export function ProductDetailClient({
                 <WhatsAppFallbackNote webFallbackHref={webFallbackHref} />
               )}
             </div>
+            </div>
 
             {/* Pincode Delivery Check */}
-            <div className="rounded-2xl border border-slate-200/80 bg-[#F9FBFF] p-4 space-y-2.5">
-              <div className="flex items-center gap-2 text-xs sm:text-sm font-bold text-[#0A2558]">
-                <MapPin className="w-4 h-4 text-[#0D5BC6]" />
+            <div className="rounded-2xl border border-rg-border bg-white p-4 space-y-2.5">
+              <div className="flex items-center gap-2 text-xs sm:text-sm font-bold text-rg-rosewood">
+                <MapPin className="w-4 h-4 text-rg-accent" />
                 <span>Check Delivery &amp; COD Availability</span>
               </div>
 
@@ -733,12 +771,12 @@ export function ProductDetailClient({
                     setPincodeInput(e.target.value.replace(/\D/g, '').slice(0, 6))
                   }
                   placeholder="Enter 6-digit pincode (e.g. 600078)"
-                  className="flex-1 px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs sm:text-sm text-[#0A2558] focus:outline-none focus:ring-2 focus:ring-[#0D5BC6]"
+                  className="flex-1 px-3 py-2 rounded-xl border border-rg-border bg-rg-blush/50 text-xs sm:text-sm text-rg-rosewood focus:outline-none focus:ring-2 focus:ring-rg-accent"
                 />
                 <button
                   type="submit"
                   disabled={pincodeLoading}
-                  className="px-4 py-2 rounded-xl bg-[#0D5BC6] hover:bg-[#0A4AA3] text-white text-xs font-bold inline-flex items-center gap-1.5"
+                  className="px-4 py-2 rounded-xl bg-rg-primary hover:bg-rg-primary-hover text-white text-xs font-bold inline-flex items-center gap-1.5"
                 >
                   {pincodeLoading && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
                   <span>Check</span>
@@ -750,12 +788,12 @@ export function ProductDetailClient({
               )}
 
               {pincodeInfo && (
-                <div className="text-xs space-y-1 text-[#0A2558]">
+                <div className="text-xs space-y-1 text-rg-rosewood">
                   <p className="font-bold text-emerald-700">
                     ✓ Delivery available{pincodeInfo.city ? ` to ${pincodeInfo.city}, ${pincodeInfo.state}` : ''} by{' '}
                     <span className="underline">{pincodeInfo.estimatedDeliveryDate}</span>
                   </p>
-                  <p className="text-slate-600">
+                  <p className="text-rg-muted-on-white">
                     {pincodeInfo.codAvailable
                       ? '• Cash on Delivery / WhatsApp ordering available'
                       : '• Prepaid UPI / Card only for this pincode'}
@@ -765,12 +803,12 @@ export function ProductDetailClient({
             </div>
 
             {/* Available Offers Box */}
-            <div className="rounded-2xl border border-[#DCEBFF] bg-[#EEF4FF]/60 p-4 space-y-2">
-              <div className="flex items-center gap-2 text-xs sm:text-sm font-extrabold text-[#0A2558]">
-                <Tag className="w-4 h-4 text-[#0D5BC6]" />
+            <div className="rounded-2xl border border-rg-border bg-rg-tile p-4 space-y-2">
+              <div className="flex items-center gap-2 text-xs sm:text-sm font-extrabold text-rg-rosewood">
+                <Tag className="w-4 h-4 text-rg-accent" />
                 <span>Available Offers</span>
               </div>
-              <ul className="space-y-1.5 text-xs text-[#0A2558]/90">
+              <ul className="space-y-1.5 text-xs text-rg-rosewood/90">
                 {prepaidEligible && (
                   <li>
                     • <span className="font-bold">Prepaid Offer:</span> Get flat{' '}
@@ -787,28 +825,28 @@ export function ProductDetailClient({
             </div>
 
             {/* 7. Delivery & Trust Row */}
-            <div className="grid grid-cols-3 gap-2 sm:gap-3 rounded-2xl border border-slate-100 bg-[#F7FAFF] p-3 sm:p-4">
+            <div className="grid grid-cols-3 gap-2 sm:gap-3 rounded-2xl border border-rg-border bg-white p-3 sm:p-4">
               <div className="flex flex-col items-center text-center gap-1.5">
-                <div className="w-9 h-9 rounded-full bg-[#DCEBFF] text-[#0D5BC6] flex items-center justify-center">
+                <div className="w-9 h-9 rounded-full bg-rg-tile text-rg-accent flex items-center justify-center">
                   <Truck className="w-4 h-4 sm:w-5 sm:h-5" />
                 </div>
-                <span className="text-[11px] sm:text-xs font-bold text-[#0A2558]">
+                <span className="text-[11px] sm:text-xs font-bold text-rg-rosewood">
                   Fast Delivery
                 </span>
               </div>
               <div className="flex flex-col items-center text-center gap-1.5">
-                <div className="w-9 h-9 rounded-full bg-[#DCEBFF] text-[#0D5BC6] flex items-center justify-center">
+                <div className="w-9 h-9 rounded-full bg-rg-tile text-rg-accent flex items-center justify-center">
                   <RotateCcw className="w-4 h-4 sm:w-5 sm:h-5" />
                 </div>
-                <span className="text-[11px] sm:text-xs font-bold text-[#0A2558]">
+                <span className="text-[11px] sm:text-xs font-bold text-rg-rosewood">
                   7-Day Returns
                 </span>
               </div>
               <div className="flex flex-col items-center text-center gap-1.5">
-                <div className="w-9 h-9 rounded-full bg-[#DCEBFF] text-[#0D5BC6] flex items-center justify-center">
+                <div className="w-9 h-9 rounded-full bg-rg-tile text-rg-accent flex items-center justify-center">
                   <ShieldCheck className="w-4 h-4 sm:w-5 sm:h-5" />
                 </div>
-                <span className="text-[11px] sm:text-xs font-bold text-[#0A2558]">
+                <span className="text-[11px] sm:text-xs font-bold text-rg-rosewood">
                   Trusted Store
                 </span>
               </div>
@@ -817,19 +855,19 @@ export function ProductDetailClient({
             {/* 8. Product Details Table */}
             {detailRows.length > 0 && (
               <section aria-label="Product Details" className="space-y-2.5">
-                <h2 className="text-base sm:text-lg font-extrabold text-[#0A2558]">
+                <h2 className="font-heading text-base sm:text-lg font-bold text-rg-rosewood">
                   Product Details &amp; Specifications
                 </h2>
-                <div className="rounded-2xl border border-slate-200/80 bg-white overflow-hidden divide-y divide-slate-100">
+                <div className="rounded-2xl border border-rg-border bg-white overflow-hidden divide-y divide-rg-border/70">
                   {detailRows.map((row) => (
                     <div
                       key={row.label}
                       className="flex items-start justify-between gap-4 px-4 py-3 text-xs sm:text-sm"
                     >
-                      <span className="text-slate-500 font-medium shrink-0">
+                      <span className="text-rg-muted-on-white font-medium shrink-0">
                         {row.label}
                       </span>
-                      <span className="text-[#0A2558] font-semibold text-right">
+                      <span className="text-rg-rosewood font-semibold text-right">
                         {row.value}
                       </span>
                     </div>
@@ -840,11 +878,11 @@ export function ProductDetailClient({
 
             {/* 9. Description */}
             <section aria-label="Description" className="space-y-2.5">
-              <h2 className="text-base sm:text-lg font-extrabold text-[#0A2558]">
+              <h2 className="font-heading text-base sm:text-lg font-bold text-rg-rosewood">
                 Description
               </h2>
-              <div className="rounded-2xl border border-slate-100 bg-[#F9FBFF] p-4 sm:p-5">
-                <p className="text-sm sm:text-[15px] text-[#0A2558]/90 leading-relaxed whitespace-pre-line">
+              <div className="rounded-2xl border border-rg-border bg-white p-4 sm:p-5">
+                <p className="text-sm sm:text-[15px] text-rg-rosewood/90 leading-relaxed whitespace-pre-line">
                   {product.description || 'Quality gadget available at Chennai Gadgets.'}
                 </p>
               </div>
@@ -855,21 +893,21 @@ export function ProductDetailClient({
         {/* Ratings & Reviews + Write a Review */}
         <section
           aria-label="Customer Ratings and Reviews"
-          className="rounded-2xl border border-slate-100 bg-[#F9FBFF] p-5 sm:p-6 space-y-5"
+          className="rounded-2xl border border-rg-border bg-white p-5 sm:p-6 space-y-5"
         >
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div>
-              <h2 className="text-lg sm:text-xl font-extrabold text-[#0A2558]">
+              <h2 className="font-heading text-lg sm:text-xl font-bold text-rg-rosewood">
                 Customer Reviews ({reviews.length})
               </h2>
-              <p className="text-xs text-slate-500">
+              <p className="text-xs text-rg-muted-on-white">
                 Only verified &amp; owner-approved reviews are shown publicly.
               </p>
             </div>
             <button
               type="button"
               onClick={() => setReviewFormOpen((prev) => !prev)}
-              className="px-4 py-2 rounded-xl bg-[#0D5BC6] hover:bg-[#0A4AA3] text-white text-xs sm:text-sm font-bold self-start sm:self-auto"
+              className="px-4 py-2 rounded-xl bg-rg-primary hover:bg-rg-primary-hover text-white text-xs sm:text-sm font-bold self-start sm:self-auto"
             >
               {reviewFormOpen ? 'Close Review Form' : 'Write a Review'}
             </button>
@@ -878,10 +916,10 @@ export function ProductDetailClient({
           {reviewFormOpen && (
             <form
               onSubmit={handleReviewSubmit}
-              className="rounded-2xl border border-slate-200 bg-white p-4 space-y-3"
+              className="rounded-2xl border border-rg-border bg-rg-blush/50 p-4 space-y-3"
             >
               {revFeedback && (
-                <p className="rounded-xl bg-[#EEF4FF] text-[#0A2558] px-3 py-2 text-xs font-semibold">
+                <p className="rounded-xl bg-rg-tile text-rg-rosewood px-3 py-2 text-xs font-semibold">
                   {revFeedback}
                 </p>
               )}
@@ -893,10 +931,10 @@ export function ProductDetailClient({
                   value={revName}
                   onChange={(e) => setRevName(e.target.value)}
                   placeholder="Your Name *"
-                  className="px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm"
+                  className="px-3.5 py-2.5 rounded-xl border border-rg-border bg-white text-sm text-rg-rosewood"
                 />
-                <div className="flex items-center gap-2 px-3.5 py-2 rounded-xl border border-slate-200">
-                  <span className="text-xs font-bold text-slate-500">Rating:</span>
+                <div className="flex items-center gap-2 px-3.5 py-2 rounded-xl border border-rg-border bg-white">
+                  <span className="text-xs font-bold text-rg-muted-on-white">Rating:</span>
                   {[1, 2, 3, 4, 5].map((star) => (
                     <button
                       key={star}
@@ -908,7 +946,7 @@ export function ProductDetailClient({
                         className={`w-5 h-5 ${
                           star <= revRating
                             ? 'fill-amber-400 text-amber-400'
-                            : 'text-slate-300'
+                            : 'text-rg-border'
                         }`}
                       />
                     </button>
@@ -922,13 +960,13 @@ export function ProductDetailClient({
                 value={revComment}
                 onChange={(e) => setRevComment(e.target.value)}
                 placeholder="Share your experience with this gadget..."
-                className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm"
+                className="w-full px-3.5 py-2.5 rounded-xl border border-rg-border bg-white text-sm text-rg-rosewood"
               />
 
               <button
                 type="submit"
                 disabled={revSubmitting}
-                className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#0D5BC6] text-white text-xs sm:text-sm font-bold"
+                className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-rg-primary hover:bg-rg-primary-hover text-white text-xs sm:text-sm font-bold"
               >
                 {revSubmitting && <Loader2 className="w-4 h-4 animate-spin" />}
                 <span>Submit Review</span>
@@ -937,7 +975,7 @@ export function ProductDetailClient({
           )}
 
           {reviews.length === 0 ? (
-            <p className="text-xs sm:text-sm text-slate-500">
+            <p className="text-xs sm:text-sm text-rg-muted-on-white">
               No reviews yet for this product. Be the first to share your thoughts!
             </p>
           ) : (
@@ -945,10 +983,10 @@ export function ProductDetailClient({
               {reviews.map((rev) => (
                 <div
                   key={rev.id}
-                  className="rounded-xl border border-slate-100 bg-white p-4 space-y-2"
+                  className="rounded-xl border border-rg-border bg-rg-blush/40 p-4 space-y-2"
                 >
                   <div className="flex items-center justify-between">
-                    <span className="text-sm font-bold text-[#0A2558]">
+                    <span className="text-sm font-bold text-rg-rosewood">
                       {rev.customer_name}
                     </span>
                     <div className="flex items-center gap-0.5">
@@ -960,7 +998,7 @@ export function ProductDetailClient({
                       ))}
                     </div>
                   </div>
-                  <p className="text-xs sm:text-sm text-slate-600">{rev.comment}</p>
+                  <p className="text-xs sm:text-sm text-rg-muted-on-white">{rev.comment}</p>
                 </div>
               ))}
             </div>
@@ -971,27 +1009,33 @@ export function ProductDetailClient({
         {similarProducts.length > 0 && (
           <section aria-label="Similar Products" className="space-y-4">
             <div className="flex items-center justify-between">
-              <h2 className="text-lg sm:text-xl font-extrabold text-[#0A2558]">
+              <h2 className="font-heading text-lg sm:text-xl font-bold text-rg-rosewood">
                 Similar Products
               </h2>
               <Link
                 href={getCategoryPathFromName(product.category)}
-                className="text-xs sm:text-sm font-bold text-[#0D5BC6] hover:underline"
+                className="text-xs sm:text-sm font-bold text-rg-accent hover:underline"
               >
                 View all {product.category}
               </Link>
             </div>
 
-            <div className="flex gap-3.5 sm:gap-4 overflow-x-auto pb-2 snap-x snap-mandatory">
+            <div
+              ref={similarScroll.rowRef}
+              onClickCapture={similarScroll.handleRowClickCapture}
+              onLoadCapture={similarScroll.handleRowImageLoadCapture}
+              className="flex gap-3.5 sm:gap-4 overflow-x-auto pb-2 snap-x snap-mandatory"
+            >
               {similarProducts.map((item) => {
                 const simDiscount = calculateDiscountPercent(item.price, item.mrp);
                 return (
                   <Link
                     key={item.id}
+                    data-product-id={item.id}
                     href={getProductCanonicalPath(item)}
-                    className="snap-start shrink-0 w-44 sm:w-52 rounded-2xl border border-slate-100 bg-white p-3 shadow-xs hover:shadow-md transition-shadow flex flex-col"
+                    className="snap-start shrink-0 w-44 sm:w-52 rounded-2xl border border-rg-border bg-white p-3 shadow-xs hover:shadow-md transition-shadow flex flex-col"
                   >
-                    <div className="relative aspect-square w-full rounded-xl bg-white border border-slate-100 overflow-hidden mb-2.5 p-2">
+                    <div className="relative aspect-square w-full rounded-xl bg-white border border-rg-border/60 overflow-hidden mb-2.5 p-2">
                       <Image
                         src={item.image_url}
                         alt={item.name}
@@ -1001,15 +1045,15 @@ export function ProductDetailClient({
                         className="object-contain p-1"
                       />
                     </div>
-                    <p className="text-xs sm:text-sm font-semibold text-[#0A2558] line-clamp-2 min-h-[2.25rem]">
+                    <p className="text-xs sm:text-sm font-semibold text-rg-rosewood line-clamp-2 min-h-[2.25rem]">
                       {item.name}
                     </p>
                     <div className="mt-1.5 flex items-baseline gap-1.5 flex-wrap">
-                      <span className="text-sm sm:text-base font-extrabold text-[#0D5BC6]">
+                      <span className="text-sm sm:text-base font-extrabold text-rg-accent">
                         {formatINR(item.price)}
                       </span>
                       {simDiscount && item.mrp && (
-                        <span className="text-[11px] text-slate-400 line-through">
+                        <span className="text-[11px] text-rg-muted-on-white line-through">
                           {formatINR(item.mrp)}
                         </span>
                       )}
@@ -1024,17 +1068,23 @@ export function ProductDetailClient({
         {/* Recently Viewed */}
         {otherRecentlyViewed.length > 0 && (
           <section aria-label="Recently Viewed" className="space-y-4">
-            <h2 className="text-lg sm:text-xl font-extrabold text-[#0A2558]">
+            <h2 className="font-heading text-lg sm:text-xl font-bold text-rg-rosewood">
               Recently Viewed
             </h2>
-            <div className="flex gap-3.5 sm:gap-4 overflow-x-auto pb-2 snap-x snap-mandatory">
+            <div
+              ref={recentScroll.rowRef}
+              onClickCapture={recentScroll.handleRowClickCapture}
+              onLoadCapture={recentScroll.handleRowImageLoadCapture}
+              className="flex gap-3.5 sm:gap-4 overflow-x-auto pb-2 snap-x snap-mandatory"
+            >
               {otherRecentlyViewed.map((item) => (
                 <Link
                   key={item.id}
+                  data-product-id={item.id}
                   href={getProductCanonicalPath(item)}
-                  className="snap-start shrink-0 w-40 sm:w-48 rounded-2xl border border-slate-100 bg-white p-3 shadow-xs hover:shadow-md flex flex-col"
+                  className="snap-start shrink-0 w-40 sm:w-48 rounded-2xl border border-rg-border bg-white p-3 shadow-xs hover:shadow-md flex flex-col"
                 >
-                  <div className="relative aspect-square w-full rounded-xl bg-white border border-slate-100 overflow-hidden mb-2 p-2">
+                  <div className="relative aspect-square w-full rounded-xl bg-white border border-rg-border/60 overflow-hidden mb-2 p-2">
                     <Image
                       src={item.image_url}
                       alt={item.name}
@@ -1044,10 +1094,10 @@ export function ProductDetailClient({
                       className="object-contain p-1"
                     />
                   </div>
-                  <p className="text-xs font-semibold text-[#0A2558] line-clamp-2">
+                  <p className="text-xs font-semibold text-rg-rosewood line-clamp-2">
                     {item.name}
                   </p>
-                  <span className="mt-1 text-sm font-extrabold text-[#0D5BC6]">
+                  <span className="mt-1 text-sm font-extrabold text-rg-accent">
                     {formatINR(item.price)}
                   </span>
                 </Link>
@@ -1058,7 +1108,7 @@ export function ProductDetailClient({
       </main>
 
       {/* Mobile Sticky Bottom Action Bar */}
-      <div className="md:hidden fixed bottom-0 inset-x-0 z-40 bg-white/95 backdrop-blur border-t border-slate-200 px-3.5 pt-2.5 pb-2 space-y-1.5 shadow-[0_-4px_20px_rgba(10,37,88,0.08)]">
+      <div className="md:hidden fixed bottom-0 inset-x-0 z-40 bg-white/95 backdrop-blur border-t border-rg-border px-3.5 pt-2.5 pb-2 space-y-1.5 shadow-[0_-4px_20px_rgba(74,42,42,0.08)]">
         <div className="grid grid-cols-2 gap-2.5">
           <button
             type="button"
@@ -1066,10 +1116,10 @@ export function ProductDetailClient({
             onClick={handleAddToCart}
             className={`h-11 w-full inline-flex items-center justify-center gap-1.5 px-3 rounded-xl font-bold text-sm transition-colors ${
               !product.in_stock
-                ? 'bg-slate-200 text-slate-500 cursor-not-allowed'
+                ? 'bg-rg-tile text-rg-muted cursor-not-allowed'
                 : justAdded
                   ? 'bg-emerald-600 text-white'
-                  : 'bg-[#0D5BC6] active:bg-[#0A4AA3] text-white'
+                  : 'bg-rg-primary active:bg-rg-primary-hover text-white'
             }`}
           >
             {justAdded ? (
@@ -1088,13 +1138,13 @@ export function ProductDetailClient({
           {product.in_stock ? (
             <a
               href={buyNowHref}
-              className="h-11 w-full inline-flex items-center justify-center gap-1.5 px-3 rounded-xl font-bold text-sm bg-[#25D366] active:bg-[#1EBE5D] text-white transition-colors"
+              className="h-11 w-full inline-flex items-center justify-center gap-1.5 px-3 rounded-xl font-bold text-sm bg-rg-wa active:bg-rg-wa-hover text-white transition-colors"
             >
               <WhatsAppIcon className="w-4 h-4 shrink-0" />
               <span>Buy Now</span>
             </a>
           ) : (
-            <span className="h-11 w-full inline-flex items-center justify-center gap-1.5 px-3 rounded-xl font-bold text-sm bg-slate-100 text-slate-400 cursor-not-allowed">
+            <span className="h-11 w-full inline-flex items-center justify-center gap-1.5 px-3 rounded-xl font-bold text-sm bg-rg-blush text-rg-muted cursor-not-allowed">
               <WhatsAppIcon className="w-4 h-4 shrink-0" />
               <span>Buy Now</span>
             </span>
@@ -1106,7 +1156,7 @@ export function ProductDetailClient({
         )}
       </div>
 
-      {/* Lightbox with Pinch-Zoom & Swipe */}
+      {/* Lightbox with Pinch-Zoom & Cloned Bidirectional Swipe */}
       {lightboxOpen && (
         <div
           role="dialog"
@@ -1114,8 +1164,7 @@ export function ProductDetailClient({
           aria-label="Product image zoom"
           onClick={() => {
             setLightboxOpen(false);
-            setZoomScale(1);
-            setPanOffset({ x: 0, y: 0 });
+            resetZoom();
           }}
           className="fixed inset-0 z-50 bg-black/90 flex flex-col items-center justify-center p-3 sm:p-6 select-none"
         >
@@ -1125,7 +1174,7 @@ export function ProductDetailClient({
             className="w-full max-w-4xl flex items-center justify-between text-white mb-3 z-20"
           >
             <span className="px-3 py-1 rounded-full bg-white/15 text-xs font-bold">
-              {activeImageIndex + 1} / {allImages.length}
+              {lightboxActiveIndex + 1} / {allImages.length}
             </span>
 
             <div className="flex items-center gap-2">
@@ -1145,10 +1194,7 @@ export function ProductDetailClient({
               </button>
               <button
                 type="button"
-                onClick={() => {
-                  setZoomScale(1);
-                  setPanOffset({ x: 0, y: 0 });
-                }}
+                onClick={resetZoom}
                 className="px-2.5 py-1 rounded-full bg-white/15 hover:bg-white/25 text-xs font-bold"
               >
                 {Math.round(zoomScale * 100)}%
@@ -1167,8 +1213,7 @@ export function ProductDetailClient({
                 type="button"
                 onClick={() => {
                   setLightboxOpen(false);
-                  setZoomScale(1);
-                  setPanOffset({ x: 0, y: 0 });
+                  resetZoom();
                 }}
                 aria-label="Close zoom view"
                 className="p-2 rounded-full bg-white/15 hover:bg-white/25 text-white ml-1"
@@ -1184,7 +1229,9 @@ export function ProductDetailClient({
                 type="button"
                 onClick={(e) => {
                   e.stopPropagation();
-                  selectImageIndex(activeImageIndex - 1);
+                  lightboxSlider.stepPrev();
+                  mainSlider.stepPrev();
+                  resetZoom();
                 }}
                 aria-label="Previous image"
                 className="hidden sm:flex items-center justify-center absolute -left-14 p-2.5 rounded-full bg-white/15 hover:bg-white/25 text-white z-20"
@@ -1264,28 +1311,52 @@ export function ProductDetailClient({
                   const dy = touch.clientY - lightboxSwipeRef.current.y;
                   lightboxSwipeRef.current = null;
                   if (Math.abs(dx) > 45 && Math.abs(dx) > Math.abs(dy)) {
-                    selectImageIndex(
-                      dx < 0 ? activeImageIndex + 1 : activeImageIndex - 1
-                    );
+                    if (dx < 0) {
+                      lightboxSlider.stepNext();
+                      mainSlider.stepNext();
+                    } else {
+                      lightboxSlider.stepPrev();
+                      mainSlider.stepPrev();
+                    }
+                    resetZoom();
                   }
                 }
               }}
               className="relative w-full aspect-square max-h-[75vh] rounded-2xl bg-white overflow-hidden touch-none"
             >
               <div
-                className="relative w-full h-full transition-transform duration-100 ease-out"
+                onTransitionEnd={lightboxSlider.handleTransitionEnd}
+                className={`flex h-full w-full ${
+                  lightboxSlider.transitionEnabled && zoomScale <= 1.05
+                    ? 'transition-transform duration-300 ease-out'
+                    : ''
+                }`}
                 style={{
-                  transform: `translate3d(${panOffset.x}px, ${panOffset.y}px, 0) scale(${zoomScale})`,
+                  transform: `translateX(-${lightboxSlider.trackIndex * 100}%)`,
                 }}
               >
-                <Image
-                  src={activeImage}
-                  alt={product.name}
-                  fill
-                  quality={90}
-                  sizes="(max-width: 1024px) 100vw, 1200px"
-                  className="object-contain p-4"
-                />
+                {lightboxSlider.trackItems.map((imgUrl, idx) => (
+                  <div
+                    key={`lb-slide-${idx}-${imgUrl}`}
+                    className="relative min-w-full h-full shrink-0 overflow-hidden bg-white"
+                  >
+                    <div
+                      className="relative w-full h-full transition-transform duration-100 ease-out"
+                      style={{
+                        transform: `translate3d(${panOffset.x}px, ${panOffset.y}px, 0) scale(${zoomScale})`,
+                      }}
+                    >
+                      <Image
+                        src={imgUrl}
+                        alt={product.name}
+                        fill
+                        quality={90}
+                        sizes="(max-width: 1024px) 100vw, 1200px"
+                        className="object-contain p-4"
+                      />
+                    </div>
+                  </div>
+                ))}
               </div>
             </div>
 
@@ -1294,7 +1365,9 @@ export function ProductDetailClient({
                 type="button"
                 onClick={(e) => {
                   e.stopPropagation();
-                  selectImageIndex(activeImageIndex + 1);
+                  lightboxSlider.stepNext();
+                  mainSlider.stepNext();
+                  resetZoom();
                 }}
                 aria-label="Next image"
                 className="hidden sm:flex items-center justify-center absolute -right-14 p-2.5 rounded-full bg-white/15 hover:bg-white/25 text-white z-20"
@@ -1313,11 +1386,15 @@ export function ProductDetailClient({
                 <button
                   key={`lb-thumb-${idx}`}
                   type="button"
-                  onClick={() => selectImageIndex(idx)}
+                  onClick={() => {
+                    lightboxSlider.goTo(idx);
+                    mainSlider.goTo(idx);
+                    resetZoom();
+                  }}
                   aria-label={`Lightbox image ${idx + 1}`}
                   className={`relative w-12 h-12 rounded-lg bg-white overflow-hidden border-2 shrink-0 p-0.5 ${
-                    idx === activeImageIndex
-                      ? 'border-[#25D366] ring-2 ring-[#25D366]/40'
+                    idx === lightboxActiveIndex
+                      ? 'border-rg-accent ring-2 ring-rg-accent/40'
                       : 'border-white/40 opacity-75 hover:opacity-100'
                   }`}
                 >

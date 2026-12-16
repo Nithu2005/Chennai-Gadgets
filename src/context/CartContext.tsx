@@ -221,10 +221,10 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
         <div
           role="status"
           aria-live="polite"
-          className="fixed top-24 right-4 left-4 sm:left-auto sm:w-96 z-50 flex items-center justify-between gap-3 rounded-2xl bg-[#0A2558] text-white px-4 py-3 shadow-xl border border-white/10"
+          className="fixed top-24 right-4 left-4 sm:left-auto sm:w-96 z-50 flex items-center justify-between gap-3 rounded-2xl bg-rg-rosewood text-white px-4 py-3 shadow-xl border border-rg-border/30"
         >
           <div className="flex items-center gap-2.5 min-w-0">
-            <CheckCircle2 className="w-5 h-5 text-[#25D366] shrink-0" />
+            <CheckCircle2 className="w-5 h-5 text-rg-wa shrink-0" />
             <div className="min-w-0">
               <p className="text-xs font-bold">Added to cart</p>
               <p className="text-[11px] text-white/80 truncate">{toast.productName}</p>
@@ -235,7 +235,7 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
             <Link
               href="/cart"
               onClick={() => setToast(null)}
-              className="px-3 py-1.5 rounded-lg bg-[#0D5BC6] hover:bg-[#196FE5] text-white text-xs font-bold whitespace-nowrap"
+              className="px-3 py-1.5 rounded-lg bg-rg-primary hover:bg-rg-primary-hover text-white text-xs font-bold whitespace-nowrap"
             >
               View Cart
             </Link>

@@ -29,9 +29,9 @@ export function AnnouncementBar({ announcements }: AnnouncementBarProps) {
   }, [items.length]);
 
   return (
-    <div className="bg-[#082454] text-white text-[11px] sm:text-xs font-semibold py-2 px-4">
+    <div className="bg-rg-primary text-white text-[11px] sm:text-xs font-semibold py-2 px-4">
       <div className="max-w-7xl mx-auto flex items-center justify-center gap-2 text-center">
-        <Sparkles className="w-3.5 h-3.5 text-[#FACC15] shrink-0" />
+        <Sparkles className="w-3.5 h-3.5 text-rg-footer-link shrink-0" />
         <p key={index} className="truncate">
           {items[index % items.length]}
         </p>

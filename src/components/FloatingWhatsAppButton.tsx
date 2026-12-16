@@ -7,7 +7,7 @@ import { GENERAL_WHATSAPP_MESSAGE } from '@/lib/whatsapp';
 
 /**
  * Floating WhatsApp action button shown on every public storefront page.
- * Plain `<a href="...">` computed on client for instant deep-link navigation.
+ * Keeps WhatsApp green (#1FAA59) for instant recognition.
  */
 export function FloatingWhatsAppButton() {
   const pathname = usePathname();
@@ -18,7 +18,11 @@ export function FloatingWhatsAppButton() {
   }
 
   const isProductDetail =
-    pathname.startsWith('/product/') || pathname.startsWith('/products/');
+    pathname.startsWith('/product/') ||
+    pathname.startsWith('/products/') ||
+    /^\/(men-watches|women-watches|smart-watches|earbuds|headphones|accessories|home-gadgets)\/.+/.test(
+      pathname
+    );
 
   return (
     <a
@@ -26,7 +30,7 @@ export function FloatingWhatsAppButton() {
       target={isMobile ? undefined : '_blank'}
       rel={isMobile ? undefined : 'noopener noreferrer'}
       aria-label="Chat on WhatsApp with Chennai Gadgets"
-      className={`fixed right-4 sm:right-5 z-40 flex items-center gap-2 rounded-full bg-[#25D366] hover:bg-[#1EBE5D] text-white p-3.5 sm:px-4 sm:py-3 shadow-lg shadow-[#25D366]/35 transition-transform hover:scale-105 active:scale-95 ${
+      className={`fixed right-4 sm:right-5 z-40 flex items-center gap-2 rounded-full bg-rg-wa hover:bg-rg-wa-hover text-white p-3.5 sm:px-4 sm:py-3 shadow-lg transition-transform hover:scale-105 active:scale-95 ${
         isProductDetail ? 'bottom-24 md:bottom-5' : 'bottom-5'
       }`}
     >

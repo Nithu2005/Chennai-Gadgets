@@ -59,26 +59,26 @@ export default function TrackOrderPage() {
   const currentStepIdx = order ? STEPS.indexOf(order.order_status) : -1;
 
   return (
-    <div className="min-h-screen flex flex-col bg-white">
+    <div className="min-h-screen flex flex-col bg-rg-blush text-rg-rosewood">
       <StoreHeader />
 
       <main className="flex-1 max-w-3xl w-full mx-auto px-4 sm:px-6 py-8 sm:py-12 space-y-6">
-        <nav className="text-xs text-slate-500 flex items-center gap-2">
-          <Link href="/" className="font-semibold text-[#0D5BC6] hover:underline">
+        <nav className="text-xs text-rg-muted flex items-center gap-2">
+          <Link href="/" className="font-semibold text-rg-accent hover:underline">
             Home
           </Link>
           <span>/</span>
-          <span className="text-[#0A2558] font-medium">Track Order</span>
+          <span className="text-rg-rosewood font-medium">Track Order</span>
         </nav>
 
-        <div className="rounded-2xl border border-slate-200 bg-[#F9FBFF] p-6 sm:p-8 space-y-4">
+        <div className="rounded-2xl border border-rg-border bg-white p-6 sm:p-8 space-y-4 shadow-xs">
           <div className="flex items-center gap-2.5">
-            <Package className="w-6 h-6 text-[#0D5BC6]" />
-            <h1 className="text-2xl font-extrabold text-[#0A2558]">
+            <Package className="w-6 h-6 text-rg-accent" />
+            <h1 className="font-heading text-2xl font-bold text-rg-rosewood">
               Track Your Order
             </h1>
           </div>
-          <p className="text-xs sm:text-sm text-slate-500">
+          <p className="text-xs sm:text-sm text-rg-muted-on-white">
             Enter your Order ID (e.g. CG-20261215-1234) and the 10-digit phone number used at checkout.
           </p>
 
@@ -89,7 +89,7 @@ export default function TrackOrderPage() {
               value={orderNumber}
               onChange={(e) => setOrderNumber(e.target.value.toUpperCase())}
               placeholder="Order ID (CG-...)"
-              className="px-3.5 py-2.5 rounded-xl border border-slate-200 bg-white text-sm uppercase"
+              className="px-3.5 py-2.5 rounded-xl border border-rg-border bg-rg-blush/50 text-sm text-rg-rosewood uppercase"
             />
             <input
               type="tel"
@@ -100,12 +100,12 @@ export default function TrackOrderPage() {
                 setPhone(e.target.value.replace(/\D/g, '').slice(0, 10))
               }
               placeholder="10-digit Mobile Number"
-              className="px-3.5 py-2.5 rounded-xl border border-slate-200 bg-white text-sm"
+              className="px-3.5 py-2.5 rounded-xl border border-rg-border bg-rg-blush/50 text-sm text-rg-rosewood"
             />
             <button
               type="submit"
               disabled={loading}
-              className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-[#0D5BC6] hover:bg-[#0A4AA3] text-white text-sm font-bold"
+              className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-rg-primary hover:bg-rg-primary-hover text-white text-sm font-bold"
             >
               {loading ? (
                 <Loader2 className="w-4 h-4 animate-spin" />
@@ -125,17 +125,17 @@ export default function TrackOrderPage() {
         </div>
 
         {order && (
-          <div className="rounded-2xl border border-slate-200 bg-white p-6 space-y-6">
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-4">
+          <div className="rounded-2xl border border-rg-border bg-white p-6 space-y-6 shadow-xs">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-rg-border pb-4">
               <div>
-                <p className="text-xs text-slate-500">Order Number</p>
-                <p className="text-lg font-extrabold text-[#0A2558] font-mono">
+                <p className="text-xs text-rg-muted-on-white">Order Number</p>
+                <p className="text-lg font-extrabold text-rg-rosewood font-mono">
                   {order.order_number}
                 </p>
               </div>
               <div className="text-right">
-                <p className="text-xs text-slate-500">Destination</p>
-                <p className="text-sm font-bold text-[#0A2558]">
+                <p className="text-xs text-rg-muted-on-white">Destination</p>
+                <p className="text-sm font-bold text-rg-rosewood">
                   {order.city}, {order.state} - {order.pincode}
                 </p>
               </div>
@@ -155,14 +155,14 @@ export default function TrackOrderPage() {
                         className={`w-8 h-8 rounded-full mx-auto flex items-center justify-center ${
                           done
                             ? 'bg-emerald-600 text-white'
-                            : 'bg-slate-100 text-slate-400'
+                            : 'bg-rg-tile text-rg-muted-on-white'
                         }`}
                       >
                         <CheckCircle2 className="w-4 h-4" />
                       </div>
                       <p
                         className={`text-xs font-bold ${
-                          done ? 'text-[#0A2558]' : 'text-slate-400'
+                          done ? 'text-rg-rosewood' : 'text-rg-muted-on-white'
                         }`}
                       >
                         {step}
@@ -173,10 +173,10 @@ export default function TrackOrderPage() {
               </div>
             )}
 
-            <div className="space-y-2 border-t border-slate-100 pt-4 text-xs sm:text-sm">
+            <div className="space-y-2 border-t border-rg-border pt-4 text-xs sm:text-sm">
               {order.items.map((item, i) => (
                 <div key={i} className="flex justify-between">
-                  <span className="text-[#0A2558]">
+                  <span className="text-rg-rosewood">
                     {item.name} × {item.quantity}
                   </span>
                   <span className="font-bold">
@@ -184,7 +184,7 @@ export default function TrackOrderPage() {
                   </span>
                 </div>
               ))}
-              <div className="flex justify-between font-extrabold text-[#0D5BC6] pt-2 border-t border-slate-100">
+              <div className="flex justify-between font-extrabold text-rg-accent pt-2 border-t border-rg-border">
                 <span>Total ({order.payment_status.toUpperCase()})</span>
                 <span>{formatINR(order.total_amount)}</span>
               </div>

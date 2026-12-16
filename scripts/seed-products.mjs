@@ -119,6 +119,10 @@ const STARTER_PRODUCTS = [
         localImage: 'public/images/products/luxury-analog-watch-features.jpg',
         storagePath: 'starter/luxury-analog-watch-3.jpg',
       },
+      {
+        localImage: 'public/images/products/luxury-analog-watch-back.jpg',
+        storagePath: 'starter/luxury-analog-watch-4.jpg',
+      },
     ],
   },
   {
@@ -275,7 +279,7 @@ async function main() {
     );
   }
 
-  // Clean up old replaced watch screenshots from storage if present
+  // Clean up old replaced watch screenshots & legacy hero banners from storage if present
   await supabase.storage
     .from(BUCKET_NAME)
     .remove([
@@ -286,80 +290,73 @@ async function main() {
       'starter/silver-digital-watch-v2.jpg',
       'starter/sample-headphones.jpg',
       'starter/hero-gadgets.jpg',
+      'starter/banner-1.jpg',
+      'starter/banner-2.jpg',
+      'starter/banner-3.jpg',
+      'starter/banner-4.jpg',
     ]);
 
-  // Seed / refresh official Chennai Gadgets hero banners if none or still using old defaults
-  const { data: existingBanners } = await supabase
-    .from('hero_banners')
-    .select('id, image_url');
-  const hasOnlyOldSeededBanners =
-    !existingBanners ||
-    existingBanners.length === 0 ||
-    existingBanners.every(
-      (b) =>
-        typeof b.image_url === 'string' &&
-        (b.image_url.includes('hero-gadgets.jpg') ||
-          b.image_url.includes('silver-digital-watch') ||
-          b.image_url.includes('sample-headphones.jpg'))
-    );
-
-  if (hasOnlyOldSeededBanners) {
-    if (existingBanners && existingBanners.length > 0) {
-      await supabase
-        .from('hero_banners')
-        .delete()
-        .in(
-          'id',
-          existingBanners.map((b) => b.id)
-        );
+  // Seed / refresh official Chennai Gadgets hero banners if hero_banners table exists
+  try {
+    const { data: existingBanners, error: bannerSelectErr } = await supabase
+      .from('hero_banners')
+      .select('id, image_url');
+    if (!bannerSelectErr) {
+      if (existingBanners && existingBanners.length > 0) {
+        await supabase
+          .from('hero_banners')
+          .delete()
+          .in(
+            'id',
+            existingBanners.map((b) => b.id)
+          );
+      }
+      await supabase.from('hero_banners').insert([
+        {
+          title: 'Chennai Gadgets — Smart Living Starts Here. Best Gadgets. Best Prices.',
+          subtitle: 'Trusted Quality & Fast Delivery',
+          cta_text: 'Shop Now',
+          cta_href: '#new-arrivals',
+          image_url: '/hero/slide-1.webp',
+          bg_gradient: 'contain',
+          sort_order: 1,
+          is_active: true,
+        },
+        {
+          title: 'Chennai Gadgets — Time to Upgrade Your Style',
+          subtitle: 'Watches & Mobile Accessories',
+          cta_text: 'Shop Now',
+          cta_href: '#new-arrivals',
+          image_url: '/hero/slide-2.webp',
+          bg_gradient: 'contain',
+          sort_order: 2,
+          is_active: true,
+        },
+        {
+          title: 'Chennai Gadgets — Trendy Watches for Every Style',
+          subtitle: '@chennai___gadgets | 7305142434',
+          cta_text: 'Shop Now',
+          cta_href: '#new-arrivals',
+          image_url: '/hero/slide-3.webp',
+          bg_gradient: 'contain',
+          sort_order: 3,
+          is_active: true,
+        },
+        {
+          title: 'Chennai Gadgets — Watches, Headphones, Chargers & Mobile Accessories',
+          subtitle: 'Fast & Safe Delivery',
+          cta_text: 'Shop Now',
+          cta_href: '#new-arrivals',
+          image_url: '/hero/slide-4.webp',
+          bg_gradient: 'contain',
+          sort_order: 4,
+          is_active: true,
+        },
+      ]);
+      console.log('Seeded 4 official Chennai Gadgets hero banners.');
     }
-    const b1 = await uploadImage('public/images/banners/banner-1.jpg', 'starter/banner-1.jpg');
-    const b2 = await uploadImage('public/images/banners/banner-2.jpg', 'starter/banner-2.jpg');
-    const b3 = await uploadImage('public/images/banners/banner-3.jpg', 'starter/banner-3.jpg');
-    const b4 = await uploadImage('public/images/banners/banner-4.jpg', 'starter/banner-4.jpg');
-    await supabase.from('hero_banners').insert([
-      {
-        title: 'Time to Upgrade Your Style — Watches & Mobile Accessories',
-        subtitle: 'Trendy Watches, Mobile Accessories & Quality Products',
-        cta_text: 'Shop Now',
-        cta_href: '/shop',
-        image_url: b1,
-        bg_gradient: 'artwork',
-        sort_order: 1,
-        is_active: true,
-      },
-      {
-        title: 'Trendy Watches for Every Style',
-        subtitle: 'Premium quality watches for Men & Women',
-        cta_text: 'Shop Watches',
-        cta_href: '/watches',
-        image_url: b2,
-        bg_gradient: 'artwork',
-        sort_order: 2,
-        is_active: true,
-      },
-      {
-        title: 'Built For Your Hustle',
-        subtitle: 'Fitness Trackers, Sweatproof Audio & Fast Charging',
-        cta_text: 'Shop Now',
-        cta_href: '/smart-watches',
-        image_url: b3,
-        bg_gradient: 'artwork',
-        sort_order: 3,
-        is_active: true,
-      },
-      {
-        title: 'Gear Up For Every Moment',
-        subtitle: 'Smart Watches, Headphones & Fast Charging Accessories',
-        cta_text: 'Shop Now',
-        cta_href: '/shop',
-        image_url: b4,
-        bg_gradient: 'artwork',
-        sort_order: 4,
-        is_active: true,
-      },
-    ]);
-    console.log('Seeded 4 official Chennai Gadgets hero banners.');
+  } catch {
+    // hero_banners table is optional
   }
 
   // Seed Chennai Nesapakkam serviceable pincode
