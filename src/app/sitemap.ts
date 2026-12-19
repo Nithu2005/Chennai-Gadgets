@@ -17,6 +17,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     '/women-watches',
     '/watches',
     '/smart-watches',
+    '/earbuds-headphones',
     '/earbuds',
     '/headphones',
     '/accessories',

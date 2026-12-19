@@ -35,7 +35,9 @@ CREATE TABLE IF NOT EXISTS public.hero_banners (
   cta_text TEXT NOT NULL DEFAULT 'Shop Now',
   cta_href TEXT NOT NULL DEFAULT '#new-arrivals',
   image_url TEXT NOT NULL,
-  bg_gradient TEXT NOT NULL DEFAULT 'contain',
+  image_desktop TEXT NOT NULL DEFAULT '',
+  desktop_auto_generated BOOLEAN NOT NULL DEFAULT FALSE,
+  bg_gradient TEXT NOT NULL DEFAULT 'cover',
   sort_order INTEGER NOT NULL DEFAULT 0,
   is_active BOOLEAN NOT NULL DEFAULT TRUE,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()

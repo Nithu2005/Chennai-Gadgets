@@ -33,11 +33,16 @@ import {
   Users,
   X,
 } from 'lucide-react';
-import { CategoryVisual } from '@/components/CategoryIcons';
+import { CategoryVisual, type DisplayCategory } from '@/components/CategoryIcons';
 import { StoreLogo, WhatsAppIcon } from '@/components/StoreLogo';
 import { MAX_PRODUCT_IMAGES } from '@/lib/constants';
 import { calculateDiscountPercent, formatINR } from '@/lib/format';
-import { compressImageFile, processHeroBannerFile } from '@/lib/image/compress';
+import {
+  compressImageFile,
+  generateAutoDesktopBannerFromMobile,
+  processDesktopHeroBannerFile,
+  processHeroBannerFile,
+} from '@/lib/image/compress';
 import { POLICY_PAGES, type PolicySlug } from '@/lib/policies';
 import {
   PRODUCT_CATEGORIES,
@@ -183,8 +188,12 @@ export function AdminDashboardClient({
   const [bannerCta, setBannerCta] = useState('Shop Now');
   const [bannerHref, setBannerHref] = useState('#new-arrivals');
   const [bannerImage, setBannerImage] = useState('');
+  const [bannerDesktopImage, setBannerDesktopImage] = useState('');
+  const [bannerDesktopAuto, setBannerDesktopAuto] = useState(false);
   const [bannerLowResWarn, setBannerLowResWarn] = useState<string | null>(null);
+  const [bannerDesktopWarn, setBannerDesktopWarn] = useState<string | null>(null);
   const [uploadingBannerImg, setUploadingBannerImg] = useState(false);
+  const [uploadingDesktopBannerImg, setUploadingDesktopBannerImg] = useState(false);
 
   // Coupon form state
   const [cpCode, setCpCode] = useState('');
@@ -208,7 +217,7 @@ export function AdminDashboardClient({
     initialSettings.policies ?? {}
   );
   const [savingSettings, setSavingSettings] = useState(false);
-  const [uploadingCategoryImg, setUploadingCategoryImg] = useState<ProductCategory | null>(null);
+  const [uploadingCategoryImg, setUploadingCategoryImg] = useState<DisplayCategory | null>(null);
 
   // Dashboard metrics
   const metrics = useMemo(() => {
@@ -288,18 +297,66 @@ export function AdminDashboardClient({
 
   const uploadHeroBannerImage = async (file: File): Promise<string> => {
     setBannerLowResWarn(null);
-    const processed = await processHeroBannerFile(file, 1600, 800, 0.92);
+    const processed = await processHeroBannerFile(file, 1296, 1620, 0.92);
+    const warnings: string[] = [];
+    if (processed.isWrongAspectRatio) {
+      warnings.push('Use portrait 4:5 banners (1296 x 1620) for the best result.');
+    }
     if (processed.isLowResolution) {
-      setBannerLowResWarn(
-        `Low resolution banner (${processed.originalWidth}×${processed.originalHeight}px — narrower than 1200px). Use 2:1 banners (1600 × 800) for the best result.`
+      warnings.push(
+        `Low resolution (${processed.originalWidth}×${processed.originalHeight}px — width below 1000px).`
       );
+    }
+    if (warnings.length > 0) {
+      setBannerLowResWarn(warnings.join(' '));
     }
     const fd = new FormData();
     fd.append('file', processed.file);
     fd.append('kind', 'hero');
     const res = await fetch('/api/admin/upload', { method: 'POST', body: fd });
     const data = await res.json();
-    if (!res.ok) throw new Error(data.error || 'Banner image upload failed.');
+    if (!res.ok) throw new Error(data.error || 'Mobile banner image upload failed.');
+
+    // Auto-generate 1920x960 (2:1) desktop fallback if no custom desktop banner is uploaded yet
+    if (!bannerDesktopImage) {
+      const autoDeskFile = await generateAutoDesktopBannerFromMobile(file);
+      const deskFd = new FormData();
+      deskFd.append('file', autoDeskFile);
+      deskFd.append('kind', 'hero');
+      const deskRes = await fetch('/api/admin/upload', { method: 'POST', body: deskFd });
+      const deskData = await deskRes.json();
+      if (deskRes.ok && deskData.url) {
+        setBannerDesktopImage(deskData.url as string);
+        setBannerDesktopAuto(true);
+        setBannerDesktopWarn('Upload a real landscape banner (1920 x 960) for the best result.');
+      }
+    }
+
+    return data.url as string;
+  };
+
+  const uploadDesktopHeroBannerImage = async (file: File): Promise<string> => {
+    setBannerDesktopWarn(null);
+    const processed = await processDesktopHeroBannerFile(file, 1920, 960, 0.92);
+    const warnings: string[] = [];
+    if (processed.isWrongAspectRatio) {
+      warnings.push('Upload a real landscape banner (1920 x 960) for the best result.');
+    }
+    if (processed.isLowResolution) {
+      warnings.push(
+        `Low resolution (${processed.originalWidth}×${processed.originalHeight}px — width below 1200px).`
+      );
+    }
+    if (warnings.length > 0) {
+      setBannerDesktopWarn(warnings.join(' '));
+    }
+    const fd = new FormData();
+    fd.append('file', processed.file);
+    fd.append('kind', 'hero');
+    const res = await fetch('/api/admin/upload', { method: 'POST', body: fd });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || 'Desktop banner image upload failed.');
+    setBannerDesktopAuto(Boolean(processed.isWrongAspectRatio));
     return data.url as string;
   };
 
@@ -1114,6 +1171,8 @@ export function AdminDashboardClient({
                   cta_text: bannerCta,
                   cta_href: bannerHref,
                   image_url: bannerImage,
+                  image_desktop: bannerDesktopImage || bannerImage,
+                  desktop_auto_generated: bannerDesktopAuto,
                   sort_order: banners.length + 1,
                   is_active: true,
                 });
@@ -1121,7 +1180,10 @@ export function AdminDashboardClient({
                 setBannerTitle('');
                 setBannerSubtitle('');
                 setBannerImage('');
+                setBannerDesktopImage('');
+                setBannerDesktopAuto(false);
                 setBannerLowResWarn(null);
+                setBannerDesktopWarn(null);
                 setBannerMsg({ type: 'ok', text: 'Hero banner added.' });
               }}
               className="rounded-2xl bg-white border border-slate-200 p-4 grid grid-cols-1 sm:grid-cols-2 gap-3"
@@ -1155,14 +1217,26 @@ export function AdminDashboardClient({
                 placeholder="Link (e.g. /women-watches/rose-gold-vintage-digital-watch)"
                 className="px-3 py-2 rounded-xl border border-slate-200 text-sm"
               />
-              <input
-                type="text"
-                required
-                value={bannerImage}
-                onChange={(e) => setBannerImage(e.target.value)}
-                placeholder="Image URL (or upload below)"
-                className="px-3 py-2 rounded-xl border border-slate-200 text-sm sm:col-span-2"
-              />
+              <div className="sm:col-span-2 grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <input
+                  type="text"
+                  required
+                  value={bannerImage}
+                  onChange={(e) => setBannerImage(e.target.value)}
+                  placeholder="Mobile banner URL (4:5, 1296×1620) *"
+                  className="px-3 py-2 rounded-xl border border-slate-200 text-sm"
+                />
+                <input
+                  type="text"
+                  value={bannerDesktopImage}
+                  onChange={(e) => {
+                    setBannerDesktopImage(e.target.value);
+                    setBannerDesktopAuto(false);
+                  }}
+                  placeholder="Desktop banner URL (2:1, 1920×960)"
+                  className="px-3 py-2 rounded-xl border border-slate-200 text-sm"
+                />
+              </div>
               <div className="sm:col-span-2 space-y-3">
                 {bannerLowResWarn && (
                   <div className="flex items-start gap-2 rounded-xl bg-amber-50 border border-amber-200 p-2.5 text-xs font-semibold text-amber-800">
@@ -1170,67 +1244,129 @@ export function AdminDashboardClient({
                     <span>{bannerLowResWarn}</span>
                   </div>
                 )}
-
-                {bannerImage && (
-                  <div className="rounded-2xl border border-rg-border bg-rg-blush/50 p-3 flex flex-col sm:flex-row items-center gap-4">
-                    <div className="relative w-full max-w-[320px] aspect-[2/1] rounded-[14px] overflow-hidden shadow-md bg-rg-blush shrink-0">
-                      <Image
-                        src={bannerImage}
-                        alt="Hero slider 2:1 preview"
-                        fill
-                        sizes="320px"
-                        className="object-contain object-center"
-                      />
-                    </div>
-                    <div className="text-xs text-rg-muted-on-white space-y-1 text-center sm:text-left">
-                      <p className="font-bold text-rg-rosewood">
-                        Exact 2:1 Slider Preview (1600×800)
-                      </p>
-                      <p>Matches how this banner appears in the home hero slider on mobile and desktop.</p>
-                    </div>
+                {bannerDesktopWarn && (
+                  <div className="flex items-start gap-2 rounded-xl bg-amber-50 border border-amber-200 p-2.5 text-xs font-semibold text-amber-800">
+                    <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+                    <span>{bannerDesktopWarn}</span>
                   </div>
                 )}
 
-                <p className="text-[11px] font-medium text-rg-muted-on-white">
-                  Use 2:1 banners (1600 x 800) for the best result.
-                </p>
-
-                <div className="flex items-center justify-between gap-3">
-                  <label className="cursor-pointer inline-flex items-center gap-1.5 text-xs font-bold text-rg-accent">
-                    <input
-                      type="file"
-                      accept="image/*"
-                      className="sr-only"
-                      disabled={uploadingBannerImg}
-                      onChange={async (e) => {
-                        const f = e.target.files?.[0];
-                        e.target.value = '';
-                        if (!f) return;
-                        setUploadingBannerImg(true);
-                        try {
-                          setBannerImage(await uploadHeroBannerImage(f));
-                        } catch (err) {
-                          setBannerMsg({
-                            type: 'err',
-                            text: err instanceof Error ? err.message : 'Upload failed.',
-                          });
-                        } finally {
-                          setUploadingBannerImg(false);
-                        }
-                      }}
-                    />
-                    {uploadingBannerImg ? (
-                      <>
-                        <Loader2 className="w-4 h-4 animate-spin" />
-                        <span>Processing 1600×800 &amp; uploading...</span>
-                      </>
-                    ) : (
-                      <span>+ Upload Banner Image (auto 1600×800)</span>
+                {(bannerImage || bannerDesktopImage) && (
+                  <div className="rounded-2xl border border-rg-border bg-rg-blush/50 p-3 grid grid-cols-1 sm:grid-cols-12 gap-4 items-center">
+                    {bannerImage && (
+                      <div className="sm:col-span-4 space-y-1">
+                        <p className="text-[11px] font-bold text-rg-rosewood">
+                          Mobile Preview (4:5 edge-to-edge)
+                        </p>
+                        <div className="relative w-full max-w-[180px] aspect-[4/5] overflow-hidden bg-slate-900/5">
+                          <Image
+                            src={bannerImage}
+                            alt="Mobile 4:5 preview"
+                            fill
+                            sizes="180px"
+                            className="object-cover object-center"
+                          />
+                        </div>
+                      </div>
                     )}
-                  </label>
+                    {bannerDesktopImage && (
+                      <div className="sm:col-span-8 space-y-1">
+                        <div className="flex items-center gap-2">
+                          <p className="text-[11px] font-bold text-rg-rosewood">
+                            Desktop Preview (2:1 edge-to-edge)
+                          </p>
+                          {bannerDesktopAuto && (
+                            <span className="px-2 py-0.5 rounded-full bg-amber-100 text-amber-900 text-[10px] font-bold">
+                              auto-generated
+                            </span>
+                          )}
+                        </div>
+                        <div className="relative w-full aspect-[2/1] overflow-hidden rounded-b-xl bg-slate-900/5">
+                          <Image
+                            src={bannerDesktopImage}
+                            alt="Desktop 2:1 preview"
+                            fill
+                            sizes="420px"
+                            className="object-cover object-center"
+                          />
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex flex-wrap items-center gap-4">
+                    <label className="cursor-pointer inline-flex items-center gap-1.5 text-xs font-bold text-rg-accent">
+                      <input
+                        type="file"
+                        accept="image/*"
+                        className="sr-only"
+                        disabled={uploadingBannerImg}
+                        onChange={async (e) => {
+                          const f = e.target.files?.[0];
+                          e.target.value = '';
+                          if (!f) return;
+                          setUploadingBannerImg(true);
+                          try {
+                            setBannerImage(await uploadHeroBannerImage(f));
+                          } catch (err) {
+                            setBannerMsg({
+                              type: 'err',
+                              text: err instanceof Error ? err.message : 'Upload failed.',
+                            });
+                          } finally {
+                            setUploadingBannerImg(false);
+                          }
+                        }}
+                      />
+                      {uploadingBannerImg ? (
+                        <>
+                          <Loader2 className="w-4 h-4 animate-spin" />
+                          <span>Uploading mobile 4:5...</span>
+                        </>
+                      ) : (
+                        <span>+ Mobile banner (4:5, 1296 × 1620)</span>
+                      )}
+                    </label>
+
+                    <label className="cursor-pointer inline-flex items-center gap-1.5 text-xs font-bold text-rg-primary">
+                      <input
+                        type="file"
+                        accept="image/*"
+                        className="sr-only"
+                        disabled={uploadingDesktopBannerImg}
+                        onChange={async (e) => {
+                          const f = e.target.files?.[0];
+                          e.target.value = '';
+                          if (!f) return;
+                          setUploadingDesktopBannerImg(true);
+                          try {
+                            setBannerDesktopImage(await uploadDesktopHeroBannerImage(f));
+                          } catch (err) {
+                            setBannerMsg({
+                              type: 'err',
+                              text: err instanceof Error ? err.message : 'Upload failed.',
+                            });
+                          } finally {
+                            setUploadingDesktopBannerImg(false);
+                          }
+                        }}
+                      />
+                      {uploadingDesktopBannerImg ? (
+                        <>
+                          <Loader2 className="w-4 h-4 animate-spin" />
+                          <span>Uploading desktop 2:1...</span>
+                        </>
+                      ) : (
+                        <span>+ Desktop banner (2:1, 1920 × 960)</span>
+                      )}
+                    </label>
+                  </div>
+
                   <button
                     type="submit"
-                    disabled={banners.length >= 6 || uploadingBannerImg}
+                    disabled={banners.length >= 6 || uploadingBannerImg || uploadingDesktopBannerImg}
                     className="px-4 py-2 rounded-xl bg-rg-primary hover:bg-rg-primary-hover disabled:opacity-50 text-white text-xs font-bold"
                   >
                     Save Banner
@@ -1246,12 +1382,12 @@ export function AdminDashboardClient({
                   className="rounded-2xl bg-white border border-rg-border p-4 flex items-center justify-between gap-3"
                 >
                   <div className="flex items-center gap-3 min-w-0">
-                    <div className="relative w-24 aspect-[2/1] rounded-xl border border-rg-border bg-rg-blush overflow-hidden shrink-0">
+                    <div className="relative w-16 aspect-[4/5] rounded-[12px] border border-rg-border bg-white overflow-hidden shrink-0">
                       <Image
                         src={b.image_url}
                         alt={b.title}
                         fill
-                        sizes="96px"
+                        sizes="64px"
                         className="object-contain object-center"
                       />
                     </div>
@@ -1675,20 +1811,30 @@ export function AdminDashboardClient({
                 </p>
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-                {PRODUCT_CATEGORIES.map((categoryName) => {
+                {(
+                  [
+                    "Men's Watches",
+                    "Women's Watches",
+                    'Smart Watches',
+                    'Earbuds & Headphones',
+                    'Earbuds',
+                    'Headphones',
+                    'Accessories',
+                    'Home Gadgets',
+                  ] as DisplayCategory[]
+                ).map((categoryName) => {
                   const customImg = settings.category_images?.[categoryName] ?? '';
                   return (
                     <div
                       key={categoryName}
                       className="rounded-xl border border-rg-border bg-rg-blush p-3 flex items-center gap-3"
                     >
-                      <div className="w-16 h-16 rounded-xl bg-white border border-rg-border flex items-center justify-center shrink-0 p-1.5">
-                        <CategoryVisual
-                          category={categoryName}
-                          customImageUrl={customImg}
-                          className="w-12 h-12"
-                        />
-                      </div>
+                      <CategoryVisual
+                        category={categoryName}
+                        customImageUrl={customImg}
+                        variant="rounded"
+                        className="w-16 h-16"
+                      />
                       <div className="flex-1 min-w-0 space-y-1.5">
                         <p className="text-xs font-extrabold text-rg-rosewood truncate">
                           {categoryName}

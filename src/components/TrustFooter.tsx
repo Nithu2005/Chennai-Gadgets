@@ -10,6 +10,7 @@ import {
   Truck,
 } from 'lucide-react';
 import { InstagramIcon, StoreLogo, WhatsAppIcon } from '@/components/StoreLogo';
+import { formatPhonePairs } from '@/lib/format';
 import { SITE_CONFIG } from '@/lib/siteConfig';
 import type { StoreSettings } from '@/types/store';
 
@@ -82,9 +83,9 @@ export function TrustFooter({ settings }: TrustFooterProps) {
               <Phone className="w-4 h-4 shrink-0 text-rg-footer-link" />
               <a
                 href={`tel:+91${wa.replace(/\D/g, '').slice(-10)}`}
-                className="text-rg-footer-link hover:text-white underline-offset-2 hover:underline font-semibold"
+                className="text-rg-footer-link hover:text-white underline-offset-2 hover:underline font-semibold tabular-nums whitespace-nowrap"
               >
-                {wa}
+                {formatPhonePairs(wa)}
               </a>
             </div>
             <div className="flex items-center gap-2 text-xs text-rg-footer-link">
@@ -108,8 +109,7 @@ export function TrustFooter({ settings }: TrustFooterProps) {
             <li><Link href="/women-watches" className="hover:text-white">Women&apos;s Watches</Link></li>
             <li><Link href="/watches" className="hover:text-white">All Watches</Link></li>
             <li><Link href="/smart-watches" className="hover:text-white">Smart Watches</Link></li>
-            <li><Link href="/earbuds" className="hover:text-white">Earbuds</Link></li>
-            <li><Link href="/headphones" className="hover:text-white">Headphones</Link></li>
+            <li><Link href="/earbuds-headphones" className="hover:text-white">Earbuds &amp; Headphones</Link></li>
             <li><Link href="/accessories" className="hover:text-white">Accessories</Link></li>
             <li><Link href="/home-gadgets" className="hover:text-white">Home Gadgets</Link></li>
           </ul>
@@ -156,7 +156,7 @@ export function TrustFooter({ settings }: TrustFooterProps) {
                 className="min-h-[44px] inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-rg-wa hover:bg-rg-wa-hover text-white transition-colors"
               >
                 <WhatsAppIcon className="w-4 h-4 text-white shrink-0" />
-                <span>WhatsApp {wa}</span>
+                <span className="tabular-nums whitespace-nowrap">WhatsApp {formatPhonePairs(wa)}</span>
               </a>
             </div>
           </div>

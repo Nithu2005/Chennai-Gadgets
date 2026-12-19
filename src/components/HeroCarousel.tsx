@@ -1,7 +1,6 @@
 'use client';
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import Image, { type ImageLoader } from 'next/image';
 import Link from 'next/link';
 import { ChevronLeft, ChevronRight, Pause, Play } from 'lucide-react';
 import { useInfiniteSlider } from '@/hooks/useInfiniteSlider';
@@ -9,19 +8,17 @@ import { getHeroSlideAsset } from '@/lib/heroSlides';
 import type { HeroBanner } from '@/types/store';
 
 const DEFAULT_HERO_TARGET = '#new-arrivals';
-
-/**
- * Serves the 800x400 WebP for narrow mobile slots and the 1600x800 WebP
- * for high-DPR displays and desktop without server re-encoding delay.
- */
-const heroSlideLoader: ImageLoader = ({ src, width }) => {
-  const asset = getHeroSlideAsset(src);
-  if (!asset) return src;
-  return width <= 800 ? asset.webp800 : asset.webp1600;
-};
+const HOLD_DURATION_MS = 4000;
+const SLIDE_TRANSITION_MS = 600;
+const AUTO_STEP_INTERVAL_MS = HOLD_DURATION_MS + SLIDE_TRANSITION_MS;
 
 export function HeroCarousel({ banners }: { banners: HeroBanner[] }) {
   const [userPaused, setUserPaused] = useState(false);
+  const [hoverPaused, setHoverPaused] = useState(false);
+  const [touchPaused, setTouchPaused] = useState(false);
+  const [tabHidden, setTabHidden] = useState(false);
+  const [restartTick, setRestartTick] = useState(0);
+  const [firstLoaded, setFirstLoaded] = useState(false);
 
   const count = banners.length;
   const {
@@ -34,88 +31,86 @@ export function HeroCarousel({ banners }: { banners: HeroBanner[] }) {
     stepPrev,
     goTo,
     handleTransitionEnd,
-  } = useInfiniteSlider(banners, 600);
+  } = useInfiniteSlider(banners, SLIDE_TRANSITION_MS);
 
-  // Ref-backed state so ONE interval timer handles auto-scroll safely under Strict Mode
   const trackIndexRef = useRef(trackIndex);
   trackIndexRef.current = trackIndex;
-  const interactionPausedRef = useRef(false);
-  const manualPausedRef = useRef(false);
-  manualPausedRef.current = userPaused;
+  const stepNextRef = useRef(stepNext);
+  stepNextRef.current = stepNext;
 
+  const autoTimerRef = useRef<number | null>(null);
+  const touchSafetyRef = useRef<number | null>(null);
   const touchStartRef = useRef<{ x: number; y: number } | null>(null);
   const didSwipeRef = useRef(false);
   const lastTouchTsRef = useRef(0);
-  const resumeTimerRef = useRef<number | null>(null);
 
-  const clearResumeTimer = useCallback(() => {
-    if (resumeTimerRef.current !== null) {
-      window.clearTimeout(resumeTimerRef.current);
-      resumeTimerRef.current = null;
+  const clearAutoTimer = useCallback(() => {
+    if (autoTimerRef.current !== null) {
+      window.clearTimeout(autoTimerRef.current);
+      autoTimerRef.current = null;
     }
   }, []);
 
-  const scheduleResume = useCallback(
-    (delayMs = 1500) => {
-      interactionPausedRef.current = true;
-      clearResumeTimer();
-      resumeTimerRef.current = window.setTimeout(() => {
-        interactionPausedRef.current = false;
-        resumeTimerRef.current = null;
-      }, delayMs);
-    },
-    [clearResumeTimer]
-  );
+  const resetHoldTimer = useCallback(() => {
+    if (touchSafetyRef.current !== null) {
+      window.clearTimeout(touchSafetyRef.current);
+      touchSafetyRef.current = null;
+    }
+    setHoverPaused(false);
+    setTouchPaused(false);
+    setRestartTick((t) => t + 1);
+  }, []);
 
-  // Single 4-second auto-scroll timer (ignores prefers-reduced-motion; userPause controls motion)
+  // Single chained setTimeout loop: 4s hold per banner + 600ms ease-in-out slide
+  const isPaused =
+    userPaused || hoverPaused || touchPaused || tabHidden || !isLooping;
+
   useEffect(() => {
-    if (count <= 1) return;
+    clearAutoTimer();
+    if (isPaused) return;
 
-    const intervalId = window.setInterval(() => {
-      if (
-        document.hidden ||
-        manualPausedRef.current ||
-        interactionPausedRef.current
-      ) {
-        return;
-      }
-      stepNext();
-    }, 4000);
+    const scheduleNext = (delayMs: number) => {
+      autoTimerRef.current = window.setTimeout(() => {
+        stepNextRef.current();
+        scheduleNext(AUTO_STEP_INTERVAL_MS);
+      }, delayMs);
+    };
+
+    scheduleNext(HOLD_DURATION_MS);
 
     return () => {
-      window.clearInterval(intervalId);
+      clearAutoTimer();
     };
-  }, [count, stepNext]);
+  }, [isPaused, restartTick, clearAutoTimer]);
 
-  // Pause when tab is hidden and resume immediately when visible or on bfcache return
+  // Pause while tab hidden, resume cleanly on visibilitychange / pageshow
   useEffect(() => {
     if (typeof document === 'undefined' || typeof window === 'undefined') return;
 
-    const handleVisibility = () => {
-      clearResumeTimer();
-      interactionPausedRef.current = document.hidden;
+    const onVisibility = () => {
+      setTabHidden(document.hidden);
+    };
+    const onPageShow = () => {
+      setTabHidden(false);
+      resetHoldTimer();
     };
 
-    const handlePageShow = () => {
-      clearResumeTimer();
-      interactionPausedRef.current = false;
-    };
-
-    document.addEventListener('visibilitychange', handleVisibility);
-    window.addEventListener('pageshow', handlePageShow);
+    document.addEventListener('visibilitychange', onVisibility);
+    window.addEventListener('pageshow', onPageShow);
     return () => {
-      clearResumeTimer();
-      document.removeEventListener('visibilitychange', handleVisibility);
-      window.removeEventListener('pageshow', handlePageShow);
+      if (touchSafetyRef.current !== null) {
+        window.clearTimeout(touchSafetyRef.current);
+      }
+      document.removeEventListener('visibilitychange', onVisibility);
+      window.removeEventListener('pageshow', onPageShow);
     };
-  }, [clearResumeTimer]);
+  }, [resetHoldTimer]);
 
   if (count === 0) return null;
 
-  const handleSlideClick = (
-    e: React.MouseEvent<HTMLAnchorElement>,
-    href: string
-  ) => {
+  const nextRealIndex = (activeIndex + 1) % count;
+
+  const handleSlideClick = (e: React.MouseEvent, href: string) => {
     if (didSwipeRef.current) {
       e.preventDefault();
       didSwipeRef.current = false;
@@ -123,139 +118,208 @@ export function HeroCarousel({ banners }: { banners: HeroBanner[] }) {
     }
     if (href.startsWith('#')) {
       e.preventDefault();
-      const target =
-        document.getElementById(href.slice(1)) ||
-        document.getElementById('new-arrivals') ||
-        document.getElementById('products');
-      target?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      const target = document.querySelector(href);
+      if (target) {
+        target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }
     }
   };
 
   return (
     <section
-      aria-label="Featured Store Banners"
-      onPointerEnter={(e) => {
-        if (e.pointerType !== 'mouse') return;
-        if (Date.now() - lastTouchTsRef.current < 900) return;
-        clearResumeTimer();
-        interactionPausedRef.current = true;
-      }}
-      onPointerLeave={(e) => {
-        if (e.pointerType !== 'mouse') return;
-        scheduleResume(1500);
-      }}
-      onTouchStart={(e) => {
-        lastTouchTsRef.current = Date.now();
-        // Safety fallback resume timer in case touchend is swallowed by OS scroll
-        scheduleResume(3500);
-        didSwipeRef.current = false;
-        const t = e.touches[0];
-        if (t) touchStartRef.current = { x: t.clientX, y: t.clientY };
-      }}
-      onTouchEnd={(e) => {
-        lastTouchTsRef.current = Date.now();
-        const start = touchStartRef.current;
-        touchStartRef.current = null;
-        if (start && count > 1) {
-          const t = e.changedTouches[0];
-          const dx = t.clientX - start.x;
-          const dy = t.clientY - start.y;
-          if (Math.abs(dx) > 40 && Math.abs(dx) > Math.abs(dy)) {
-            didSwipeRef.current = true;
-            if (dx < 0) stepNext();
-            else stepPrev();
-          }
-        }
-        scheduleResume(1500);
-      }}
-      className="w-full max-w-[1280px] mx-auto"
+      aria-label="Featured Storefront Banners"
+      className="w-full md:max-w-[1280px] md:mx-auto m-0 p-0"
     >
       <h1 className="sr-only">
         Chennai Gadgets — Smart Living Starts Here. Best Gadgets. Best Prices.
       </h1>
 
-      {/* Fixed 2:1 Frame: full image visible, identical edges across all 4 slides */}
-      <div className="relative w-full aspect-[2/1] overflow-hidden rounded-[14px] md:rounded-[20px] shadow-md bg-rg-blush touch-pan-y">
+      {/* Gapless full-bleed viewport: 4:5 on mobile (100vw), 2:1 on tablet/desktop (max 1280px) */}
+      <div
+        onPointerEnter={(e) => {
+          if (e.pointerType !== 'mouse') return;
+          if (Date.now() - lastTouchTsRef.current < 900) return;
+          setHoverPaused(true);
+        }}
+        onPointerLeave={(e) => {
+          if (e.pointerType !== 'mouse') return;
+          setHoverPaused(false);
+          setRestartTick((t) => t + 1);
+        }}
+        onTouchStart={(e) => {
+          lastTouchTsRef.current = Date.now();
+          setTouchPaused(true);
+          if (touchSafetyRef.current !== null) {
+            window.clearTimeout(touchSafetyRef.current);
+          }
+          touchSafetyRef.current = window.setTimeout(() => {
+            setTouchPaused(false);
+            setRestartTick((t) => t + 1);
+          }, 3500);
+          didSwipeRef.current = false;
+          const t = e.touches[0];
+          if (t) touchStartRef.current = { x: t.clientX, y: t.clientY };
+        }}
+        onTouchEnd={(e) => {
+          lastTouchTsRef.current = Date.now();
+          const start = touchStartRef.current;
+          touchStartRef.current = null;
+          if (start && isLooping) {
+            const t = e.changedTouches[0];
+            const dx = t.clientX - start.x;
+            const dy = t.clientY - start.y;
+            if (Math.abs(dx) > 40 && Math.abs(dx) > Math.abs(dy)) {
+              didSwipeRef.current = true;
+              if (dx < 0) stepNext();
+              else stepPrev();
+            }
+          }
+          resetHoldTimer();
+        }}
+        className="relative w-full aspect-[4/5] md:aspect-[2/1] overflow-hidden md:rounded-b-2xl m-0 p-0 touch-pan-y"
+      >
         <div
           onTransitionEnd={handleTransitionEnd}
-          className={`flex w-full h-full ${
+          className={`flex w-full h-full gap-0 m-0 p-0 ${
             transitionEnabled
               ? 'transition-transform duration-[600ms] ease-in-out'
               : ''
           }`}
-          style={{ transform: `translateX(-${trackIndex * 100}%)` }}
+          style={{
+            transform: `translate3d(-${trackIndex * 100}%, 0, 0)`,
+            willChange: 'transform',
+          }}
         >
           {trackItems.map((slide, idx) => {
             const realIdx = isLooping ? (idx - 1 + count) % count : idx;
+            const isClone =
+              isLooping && (idx === 0 || idx === trackItems.length - 1);
+            const isFirstRealSlide = !isClone && realIdx === 0;
+            const isNextPreloadSlide =
+              !isClone && realIdx === nextRealIndex && firstLoaded;
             const slideAsset = getHeroSlideAsset(slide.image_url);
-            const isFirstRealSlide =
-              realIdx === 0 && (!isLooping || idx === 1);
             const href = slide.cta_href?.trim() || DEFAULT_HERO_TARGET;
             const altText = slideAsset?.alt || slide.title;
+            const desktopSrc =
+              slideAsset?.desktopWebp || slide.image_desktop || slide.image_url;
+            const mobileSrc = slideAsset?.mobileWebpLarge || slide.image_url;
 
-            const imageEl = (
-              <Image
-                src={slide.image_url}
-                alt={altText}
-                fill
-                loader={slideAsset ? heroSlideLoader : undefined}
-                sizes="(max-width: 767px) calc(100vw - 24px), 1280px"
-                quality={90}
-                priority={isFirstRealSlide}
-                fetchPriority={isFirstRealSlide ? 'high' : undefined}
-                loading={isFirstRealSlide ? undefined : 'lazy'}
-                placeholder={slideAsset?.blurDataURL ? 'blur' : 'empty'}
-                blurDataURL={slideAsset?.blurDataURL}
-                className="w-full h-full object-contain object-center"
-              />
+            const pictureEl = (
+              <picture className="block w-full h-full m-0 p-0">
+                {slideAsset ? (
+                  <>
+                    <source
+                      media="(min-width: 768px)"
+                      type="image/webp"
+                      srcSet={slideAsset.desktopWebp}
+                      sizes="(min-width: 1280px) 1280px, 100vw"
+                    />
+                    <source
+                      media="(min-width: 768px)"
+                      type="image/jpeg"
+                      srcSet={slideAsset.desktopJpg}
+                      sizes="(min-width: 1280px) 1280px, 100vw"
+                    />
+                    <source
+                      media="(max-width: 767px)"
+                      type="image/webp"
+                      srcSet={`${slideAsset.mobileWebp720} 720w, ${slideAsset.mobileWebpLarge} ${slideAsset.mobileWidth}w`}
+                      sizes="100vw"
+                    />
+                    <source
+                      media="(max-width: 767px)"
+                      type="image/jpeg"
+                      srcSet={`${slideAsset.mobileJpg720} 720w, ${slideAsset.mobileJpgLarge} ${slideAsset.mobileWidth}w`}
+                      sizes="100vw"
+                    />
+                  </>
+                ) : (
+                  <>
+                    <source
+                      media="(min-width: 768px)"
+                      srcSet={desktopSrc}
+                      sizes="(min-width: 1280px) 1280px, 100vw"
+                    />
+                    <source
+                      media="(max-width: 767px)"
+                      srcSet={mobileSrc}
+                      sizes="100vw"
+                    />
+                  </>
+                )}
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  src={desktopSrc}
+                  alt={altText}
+                  loading={
+                    isFirstRealSlide || isNextPreloadSlide ? 'eager' : 'lazy'
+                  }
+                  fetchPriority={isFirstRealSlide ? 'high' : undefined}
+                  decoding={isFirstRealSlide ? 'sync' : 'async'}
+                  onLoad={
+                    isFirstRealSlide ? () => setFirstLoaded(true) : undefined
+                  }
+                  className="block w-full h-full object-cover object-center"
+                />
+              </picture>
             );
+
+            const slideStyle: React.CSSProperties = { flex: '0 0 100%' };
+            const slideClass =
+              'relative w-full min-w-full h-full m-0 p-0 block overflow-hidden';
 
             return href.startsWith('#') ? (
               <a
                 key={`${slide.id}-${idx}`}
                 href={href}
+                style={slideStyle}
+                aria-hidden={isClone || undefined}
+                tabIndex={isClone ? -1 : undefined}
                 onClick={(e) => handleSlideClick(e, href)}
                 aria-label={altText}
-                className="relative min-w-full w-full h-full aspect-[2/1] shrink-0 block"
+                className={slideClass}
               >
-                {imageEl}
+                {pictureEl}
               </a>
             ) : (
               <Link
                 key={`${slide.id}-${idx}`}
                 href={href}
+                style={slideStyle}
+                aria-hidden={isClone || undefined}
+                tabIndex={isClone ? -1 : undefined}
                 onClick={(e) => handleSlideClick(e, href)}
                 aria-label={altText}
-                className="relative min-w-full w-full h-full aspect-[2/1] shrink-0 block"
+                className={slideClass}
               >
-                {imageEl}
+                {pictureEl}
               </Link>
             );
           })}
         </div>
 
-        {/* Desktop Semi-Transparent Edge Arrows (44px tap target, hidden on mobile) */}
+        {/* Desktop Arrows Inside Left & Right Edges (44px tap targets) */}
         {isLooping && (
           <>
             <button
               type="button"
               onClick={() => {
-                scheduleResume(1500);
                 stepPrev();
+                resetHoldTimer();
               }}
               aria-label="Previous banner"
-              className="hidden md:flex absolute left-2.5 top-1/2 -translate-y-1/2 w-11 h-11 rounded-full bg-white/55 hover:bg-white/85 backdrop-blur-xs text-rg-rosewood border border-white/50 items-center justify-center shadow-sm z-10 transition-colors"
+              className="hidden md:flex absolute left-2.5 top-1/2 -translate-y-1/2 w-11 h-11 rounded-full bg-white/55 hover:bg-white/85 backdrop-blur-xs text-rg-rosewood border border-white/60 items-center justify-center shadow-sm z-10 transition-colors"
             >
               <ChevronLeft className="w-5 h-5" />
             </button>
             <button
               type="button"
               onClick={() => {
-                scheduleResume(1500);
                 stepNext();
+                resetHoldTimer();
               }}
               aria-label="Next banner"
-              className="hidden md:flex absolute right-2.5 top-1/2 -translate-y-1/2 w-11 h-11 rounded-full bg-white/55 hover:bg-white/85 backdrop-blur-xs text-rg-rosewood border border-white/50 items-center justify-center shadow-sm z-10 transition-colors"
+              className="hidden md:flex absolute right-2.5 top-1/2 -translate-y-1/2 w-11 h-11 rounded-full bg-white/55 hover:bg-white/85 backdrop-blur-xs text-rg-rosewood border border-white/60 items-center justify-center shadow-sm z-10 transition-colors"
             >
               <ChevronRight className="w-5 h-5" />
             </button>
@@ -263,8 +327,8 @@ export function HeroCarousel({ banners }: { banners: HeroBanner[] }) {
         )}
       </div>
 
-      {/* Dots & Pause/Play Accessibility Control Below Frame */}
-      {count > 1 && (
+      {/* Dots & Pause/Play Below Banner */}
+      {isLooping && (
         <div
           className="mt-3 flex items-center justify-center gap-2.5"
           aria-label="Hero banner controls"
@@ -275,15 +339,15 @@ export function HeroCarousel({ banners }: { banners: HeroBanner[] }) {
                 key={`dot-${slide.id}-${idx}`}
                 type="button"
                 onClick={() => {
-                  scheduleResume(1500);
                   goTo(idx);
+                  resetHoldTimer();
                 }}
                 aria-label={`Go to banner ${idx + 1}`}
                 aria-current={idx === activeIndex ? 'true' : undefined}
                 className={`h-2.5 rounded-full transition-all ${
                   idx === activeIndex
-                    ? 'w-7 bg-rg-accent'
-                    : 'w-2.5 bg-rg-accent/30 hover:bg-rg-accent/55'
+                    ? 'w-7 bg-[#A24F5A]'
+                    : 'w-2.5 bg-[#A24F5A]/30 hover:bg-[#A24F5A]/55'
                 }`}
               />
             ))}
@@ -292,8 +356,8 @@ export function HeroCarousel({ banners }: { banners: HeroBanner[] }) {
           <button
             type="button"
             onClick={() => {
-              clearResumeTimer();
-              interactionPausedRef.current = false;
+              setHoverPaused(false);
+              setTouchPaused(false);
               setUserPaused((p) => !p);
             }}
             aria-label={

@@ -19,7 +19,7 @@ import { useCart } from '@/context/CartContext';
 import { useStoreCustomer } from '@/context/StoreCustomerContext';
 import { useWhatsAppLink } from '@/hooks/useWhatsAppLink';
 import { WHATSAPP_DISPLAY_NUMBER } from '@/lib/constants';
-import { formatINR } from '@/lib/format';
+import { formatINR, formatPhonePairs } from '@/lib/format';
 import { SITE_CONFIG } from '@/lib/siteConfig';
 import { getCategoryPathFromName, getProductCanonicalPath } from '@/lib/validation/product';
 import { GENERAL_WHATSAPP_MESSAGE } from '@/lib/whatsapp';
@@ -57,17 +57,12 @@ const MEGA_MENU_ITEMS = [
     ],
   },
   {
-    label: 'Earbuds',
-    href: '/earbuds',
+    label: 'Earbuds & Headphones',
+    href: '/earbuds-headphones',
     subLinks: [
+      { label: 'All Earbuds & Headphones', href: '/earbuds-headphones', desc: 'TWS Earbuds & Over-Ear Headphones' },
       { label: 'True Wireless Earbuds', href: '/earbuds', desc: 'ENC & Deep Bass TWS' },
-    ],
-  },
-  {
-    label: 'Headphones',
-    href: '/headphones',
-    subLinks: [
-      { label: 'Over-Ear ANC Headphones', href: '/headphones', desc: 'Wireless Studio Sound' },
+      { label: 'Headphones', href: '/headphones', desc: 'Over-Ear ANC Studio Sound' },
     ],
   },
   {
@@ -496,23 +491,24 @@ export function StoreHeader({
                   Shop by Category
                 </p>
                 <div className="space-y-1">
-                  {PRODUCT_CATEGORIES.map((category) => (
+                  {[
+                    { label: "Men's Watches", href: '/men-watches' },
+                    { label: "Women's Watches", href: '/women-watches' },
+                    { label: 'All Watches', href: '/watches' },
+                    { label: 'Smart Watches', href: '/smart-watches' },
+                    { label: 'Earbuds & Headphones', href: '/earbuds-headphones' },
+                    { label: 'Accessories', href: '/accessories' },
+                    { label: 'Home Gadgets', href: '/home-gadgets' },
+                  ].map((item) => (
                     <Link
-                      key={category}
-                      href={getCategoryPath(category)}
+                      key={item.href}
+                      href={item.href}
                       onClick={() => setMenuOpen(false)}
                       className="block px-3.5 py-2 rounded-xl text-sm font-medium text-rg-rosewood hover:bg-rg-tile"
                     >
-                      {category}
+                      {item.label}
                     </Link>
                   ))}
-                  <Link
-                    href="/watches"
-                    onClick={() => setMenuOpen(false)}
-                    className="block px-3.5 py-2 rounded-xl text-sm font-medium text-rg-rosewood hover:bg-rg-tile"
-                  >
-                    All Watches
-                  </Link>
                 </div>
               </div>
             </div>
@@ -538,7 +534,7 @@ export function StoreHeader({
                 className="min-h-[44px] flex items-center justify-center gap-2 w-full py-3 rounded-xl bg-rg-wa hover:bg-rg-wa-hover text-white text-sm font-bold shadow-sm transition-colors"
               >
                 <WhatsAppIcon className="w-5 h-5" />
-                <span>WhatsApp {WHATSAPP_DISPLAY_NUMBER}</span>
+                <span className="tabular-nums whitespace-nowrap">WhatsApp {formatPhonePairs(WHATSAPP_DISPLAY_NUMBER)}</span>
               </a>
             </div>
           </nav>

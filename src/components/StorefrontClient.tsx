@@ -6,11 +6,10 @@ import Link from 'next/link';
 import {
   AlertCircle,
   ArrowRight,
-  ChevronLeft,
-  ChevronRight,
   Clock,
   Headphones,
   Lock,
+  Phone,
   RefreshCw,
   RotateCcw,
   ShieldCheck,
@@ -20,19 +19,19 @@ import {
 } from 'lucide-react';
 import { StoreHeader } from '@/components/StoreHeader';
 import { TrustFooter } from '@/components/TrustFooter';
-import { CategoryVisual } from '@/components/CategoryIcons';
+import { AutoScrollRow } from '@/components/AutoScrollRow';
+import { CategoryVisual, type DisplayCategory } from '@/components/CategoryIcons';
 import { HeroCarousel } from '@/components/HeroCarousel';
 import { NewArrivalsCarousel } from '@/components/NewArrivalsCarousel';
 import { NewsletterSignup } from '@/components/NewsletterSignup';
-import { ProductCard } from '@/components/ProductCard';
 import { WhatsAppIcon } from '@/components/StoreLogo';
-import { usePreservedRowScroll } from '@/hooks/usePreservedRowScroll';
 import { useWhatsAppLink } from '@/hooks/useWhatsAppLink';
-import { calculateDiscountPercent, formatINR } from '@/lib/format';
+import { calculateDiscountPercent, formatINR, formatPhonePairs } from '@/lib/format';
 import { getNewArrivalsList } from '@/lib/new-arrivals';
+import { SITE_CONFIG } from '@/lib/siteConfig';
 import { getProductCanonicalPath } from '@/lib/validation/product';
 import { GENERAL_WHATSAPP_MESSAGE } from '@/lib/whatsapp';
-import { PRODUCT_CATEGORIES, type Product, type ProductCategory } from '@/types/product';
+import type { Product } from '@/types/product';
 import type { HeroBanner, Review, StoreSettings } from '@/types/store';
 
 interface StorefrontClientProps {
@@ -44,20 +43,18 @@ interface StorefrontClientProps {
 }
 
 const HOME_CATEGORY_TILES: Array<{
-  category: ProductCategory;
+  category: DisplayCategory;
   href: string;
 }> = [
   { category: "Men's Watches", href: '/men-watches' },
   { category: "Women's Watches", href: '/women-watches' },
   { category: 'Smart Watches', href: '/smart-watches' },
-  { category: 'Earbuds', href: '/earbuds' },
-  { category: 'Headphones', href: '/headphones' },
+  { category: 'Earbuds & Headphones', href: '/earbuds-headphones' },
   { category: 'Accessories', href: '/accessories' },
   { category: 'Home Gadgets', href: '/home-gadgets' },
 ];
 
 const HOME_SCROLL_Y_KEY = 'cg:page-y:/';
-const HOME_CATEGORY_KEY = 'cg:home:category';
 
 function CountdownTimer({ targetIso }: { targetIso: string }) {
   const [label, setLabel] = useState('');
@@ -96,7 +93,6 @@ export function StorefrontClient({
   initialError,
 }: StorefrontClientProps) {
   const [searchQuery, setSearchQuery] = useState('');
-  const [activeGridCategory, setActiveGridCategory] = useState<string>('All');
   const { href: chatHref, isMobile } = useWhatsAppLink(GENERAL_WHATSAPP_MESSAGE);
 
   const newArrivals = useMemo(
@@ -118,12 +114,6 @@ export function StorefrontClient({
       .slice(0, 8);
   }, [initialProducts]);
 
-  const {
-    rowRef: bestSellerRef,
-    handleRowClickCapture: handleBestSellersClick,
-    handleRowImageLoadCapture: handleBestSellersLoad,
-  } = usePreservedRowScroll('best-sellers', { itemCount: bestSellers.length });
-
   const specialOffers = useMemo(() => {
     const tagged = initialProducts.filter(
       (p) =>
@@ -141,25 +131,10 @@ export function StorefrontClient({
       .slice(0, 6);
   }, [initialProducts]);
 
-  const allProductsGrid = useMemo(() => {
-    const filtered =
-      activeGridCategory === 'All'
-        ? initialProducts
-        : initialProducts.filter((p) => p.category === activeGridCategory);
-    return [...filtered].sort(
-      (a, b) =>
-        new Date(b.created_at).getTime() - new Date(a.created_at).getTime() ||
-        a.id.localeCompare(b.id)
-    );
-  }, [initialProducts, activeGridCategory]);
-
-  // Restore saved category pill & vertical scroll position on return
+  // Restore vertical scroll position on return
   useLayoutEffect(() => {
     if (typeof window === 'undefined') return;
     try {
-      const savedCat = window.sessionStorage.getItem(HOME_CATEGORY_KEY);
-      if (savedCat) setActiveGridCategory(savedCat);
-
       const rawY = window.sessionStorage.getItem(HOME_SCROLL_Y_KEY);
       const savedY = rawY !== null ? Number(rawY) : NaN;
       if (Number.isFinite(savedY) && savedY > 0) {
@@ -193,23 +168,6 @@ export function StorefrontClient({
     };
   }, []);
 
-  const handleCategoryChange = (cat: string) => {
-    setActiveGridCategory(cat);
-    try {
-      window.sessionStorage.setItem(HOME_CATEGORY_KEY, cat);
-    } catch {
-      // Ignore
-    }
-  };
-
-  const scrollBestSellers = (dir: 'left' | 'right') => {
-    if (!bestSellerRef.current) return;
-    bestSellerRef.current.scrollBy({
-      left: dir === 'left' ? -300 : 300,
-      behavior: 'smooth',
-    });
-  };
-
   return (
     <div className="min-h-screen flex flex-col bg-rg-blush">
       {/* 1. Announcement Bar & Header */}
@@ -220,10 +178,8 @@ export function StorefrontClient({
         onSearchChange={setSearchQuery}
       />
 
-      {/* 2. Full-width 2:1 Hero Slider (12px mobile side padding, max 1280px desktop) */}
-      <div className="w-full max-w-[1280px] mx-auto px-3 md:px-6 lg:px-0 pt-3 sm:pt-5">
-        <HeroCarousel banners={banners} />
-      </div>
+      {/* 2. Centered Single-Banner 4:5 Hero Slider */}
+      <HeroCarousel banners={banners} />
 
       <main className="flex-1 w-full max-w-7xl mx-auto px-4 sm:px-6 pt-5 sm:pt-8 pb-6 space-y-10 sm:space-y-12">
         {initialError ? (
@@ -246,7 +202,7 @@ export function StorefrontClient({
               <NewArrivalsCarousel products={newArrivals} />
             </div>
 
-            {/* 4. Shop by Category (Real category photos, #FBE6DD tiles, #A24F5A hover/active border) */}
+            {/* 4. Shop by Category (Static 3x2 grid, white circle visuals, #FBE6DD tiles, #A24F5A pressed border) */}
             <section aria-label="Shop by Category" className="space-y-4">
               <div className="flex items-center justify-between">
                 <h2 className="font-heading text-lg sm:text-2xl font-bold text-rg-rosewood">
@@ -260,19 +216,20 @@ export function StorefrontClient({
                 </Link>
               </div>
 
-              <div className="flex gap-3 overflow-x-auto snap-x snap-mandatory pb-2 lg:grid lg:grid-cols-7 lg:gap-3.5 lg:overflow-visible">
+              <div className="grid grid-cols-3 gap-[10px] sm:gap-4">
                 {HOME_CATEGORY_TILES.map((tile) => (
                   <Link
                     key={tile.href}
                     href={tile.href}
-                    className="group snap-start shrink-0 min-w-[106px] min-h-[118px] lg:min-w-0 flex flex-col items-center justify-center gap-2 rounded-2xl bg-rg-tile active:scale-95 text-rg-rosewood hover:text-rg-accent px-2.5 py-3 text-center transition-all border border-rg-border hover:border-rg-accent focus-visible:border-rg-accent shadow-2xs"
+                    className="group aspect-[1/1.05] sm:aspect-square w-full flex flex-col items-center justify-center gap-2 sm:gap-2.5 rounded-2xl bg-[#FBE6DD] border border-[#F0D5CB] hover:border-[#A24F5A] active:bg-[#F3D5C8] active:border-[#A24F5A] active:ring-1 active:ring-[#A24F5A] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A24F5A] text-rg-rosewood hover:text-rg-accent p-2 sm:p-4 text-center shadow-xs transition-all"
                   >
                     <CategoryVisual
                       category={tile.category}
                       customImageUrl={settings.category_images?.[tile.category]}
-                      className="w-16 h-16 sm:w-[72px] sm:h-[72px]"
+                      variant="circle"
+                      className="w-16 h-16 md:w-[72px] md:h-[72px] lg:w-24 lg:h-24"
                     />
-                    <span className="text-xs font-bold leading-tight">
+                    <span className="text-[13px] sm:text-sm font-semibold leading-tight line-clamp-2 min-h-[2.25rem] sm:min-h-[2.5rem] flex items-center justify-center px-0.5">
                       {tile.category}
                     </span>
                   </Link>
@@ -280,61 +237,17 @@ export function StorefrontClient({
               </div>
             </section>
 
-            {/* 5. Best Sellers (Preserves scroll & active product on return) */}
+            {/* 5. Best Sellers (Shared continuous auto-scroll loop with Add/Buy Now + preserved position) */}
             {bestSellers.length > 0 && (
-              <section aria-label="Best Sellers" className="space-y-4">
-                <div className="flex items-center justify-between">
-                  <div>
-                    <h2 className="font-heading text-lg sm:text-2xl font-bold text-rg-rosewood">
-                      Best Sellers
-                    </h2>
-                    <p className="text-xs sm:text-sm text-rg-muted-blush">
-                      Customer-favorite watches &amp; everyday tech
-                    </p>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() => scrollBestSellers('left')}
-                      aria-label="Scroll best sellers left"
-                      className="hidden sm:flex w-9 h-9 rounded-full border border-rg-border bg-white items-center justify-center hover:bg-rg-tile text-rg-rosewood"
-                    >
-                      <ChevronLeft className="w-4 h-4" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => scrollBestSellers('right')}
-                      aria-label="Scroll best sellers right"
-                      className="hidden sm:flex w-9 h-9 rounded-full border border-rg-border bg-white items-center justify-center hover:bg-rg-tile text-rg-rosewood"
-                    >
-                      <ChevronRight className="w-4 h-4" />
-                    </button>
-                    <Link
-                      href="/shop?sort=popularity"
-                      className="text-xs sm:text-sm font-bold text-rg-accent hover:underline ml-1"
-                    >
-                      View All
-                    </Link>
-                  </div>
-                </div>
-
-                <div
-                  ref={bestSellerRef}
-                  onClickCapture={handleBestSellersClick}
-                  onLoadCapture={handleBestSellersLoad}
-                  className="flex gap-3.5 sm:gap-5 overflow-x-auto pb-2 snap-x snap-mandatory"
-                >
-                  {bestSellers.map((product) => (
-                    <div
-                      key={product.id}
-                      data-product-id={product.id}
-                      className="snap-start shrink-0 w-[62vw] sm:w-60 lg:w-64"
-                    >
-                      <ProductCard product={product} />
-                    </div>
-                  ))}
-                </div>
-              </section>
+              <AutoScrollRow
+                rowKey="best-sellers"
+                products={bestSellers}
+                title="Best Sellers"
+                subtitle="Customer-favorite watches & everyday tech"
+                viewAllHref="/shop?sort=popularity"
+                viewAllLabel="View All →"
+                showActionButtons
+              />
             )}
 
             {/* 6. Special Offers */}
@@ -416,68 +329,33 @@ export function StorefrontClient({
                 </div>
               </section>
             )}
-
-            {/* 7. All Products Grid */}
-            <section id="products" aria-label="All Products" className="space-y-4">
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                <div>
-                  <h2 className="font-heading text-lg sm:text-2xl font-bold text-rg-rosewood">
-                    Our Products
-                  </h2>
-                  <p className="text-xs sm:text-sm text-rg-muted-blush">
-                    Browse all categories or tap a filter pill
-                  </p>
-                </div>
-                <Link
-                  href="/shop"
-                  className="text-xs sm:text-sm font-bold text-rg-accent hover:underline"
-                >
-                  Open Full Catalog &amp; Filters →
-                </Link>
-              </div>
-
-              <div className="flex items-center gap-2 overflow-x-auto pb-1">
-                {['All', ...PRODUCT_CATEGORIES].map((cat) => (
-                  <button
-                    key={cat}
-                    type="button"
-                    onClick={() => handleCategoryChange(cat)}
-                    className={`px-3.5 py-1.5 rounded-full text-xs font-bold whitespace-nowrap transition-colors border ${
-                      activeGridCategory === cat
-                        ? 'bg-rg-primary text-white border-rg-primary'
-                        : 'bg-rg-tile text-rg-rosewood border-rg-border hover:border-rg-accent'
-                    }`}
-                  >
-                    {cat}
-                  </button>
-                ))}
-              </div>
-
-              <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3.5 sm:gap-5">
-                {allProductsGrid.map((product) => (
-                  <ProductCard key={product.id} product={product} />
-                ))}
-              </div>
-            </section>
           </>
         )}
 
-        {/* Order on WhatsApp Banner */}
+        {/* Order on WhatsApp Banner (directly below Special Offers) */}
         <section
           aria-label="Order on WhatsApp"
-          className="rounded-2xl rg-hero-gradient border border-rg-border px-4 py-5 sm:px-8 sm:py-6 flex flex-col sm:flex-row items-center justify-between gap-4 shadow-xs"
+          className="rounded-2xl rg-hero-gradient border border-rg-border px-5 py-6 sm:px-8 sm:py-7 flex flex-col sm:flex-row items-center justify-between gap-4 sm:gap-6 shadow-xs text-center sm:text-left"
         >
-          <div className="flex items-center gap-3 sm:gap-4">
-            <div className="w-12 h-12 sm:w-14 sm:h-14 rounded-full bg-rg-wa text-white flex items-center justify-center shrink-0 shadow-sm">
-              <WhatsAppIcon className="w-7 h-7 sm:w-8 sm:h-8" />
+          <div className="flex flex-col sm:flex-row items-center gap-3 sm:gap-4">
+            <div className="hidden sm:flex w-14 h-14 rounded-full bg-rg-wa text-white items-center justify-center shrink-0 shadow-sm">
+              <WhatsAppIcon className="w-8 h-8" />
             </div>
-            <div>
-              <p className="text-sm sm:text-base font-bold text-rg-rosewood">
-                Need Help? Order Directly on WhatsApp
+            <div className="space-y-1.5 sm:space-y-1 flex flex-col items-center sm:items-start">
+              <p className="text-sm sm:text-base font-bold text-rg-rosewood leading-snug">
+                Need help? Order directly on WhatsApp
               </p>
-              <p className="font-heading text-2xl sm:text-3xl font-bold tracking-tight text-rg-rosewood leading-none mt-0.5">
-                {settings.whatsapp_number}
-              </p>
+              <a
+                href={SITE_CONFIG.phoneTelHref}
+                className="inline-flex items-center justify-center sm:justify-start gap-2 font-sans font-semibold text-[22px] sm:text-[28px] tracking-[0.5px] tabular-nums whitespace-nowrap text-rg-rosewood hover:text-rg-accent transition-colors leading-tight"
+              >
+                <Phone className="w-5 h-5 sm:w-6 sm:h-6 text-rg-accent shrink-0" />
+                <span>
+                  {formatPhonePairs(
+                    settings.whatsapp_number || SITE_CONFIG.phoneDisplay
+                  )}
+                </span>
+              </a>
             </div>
           </div>
 
@@ -485,10 +363,11 @@ export function StorefrontClient({
             href={chatHref}
             target={isMobile ? undefined : '_blank'}
             rel={isMobile ? undefined : 'noopener noreferrer'}
-            className="w-full sm:w-auto inline-flex items-center justify-center gap-2 rounded-full bg-rg-primary hover:bg-rg-primary-hover text-white text-sm sm:text-base font-semibold px-6 py-3 shadow-sm transition-colors"
+            className="w-full max-w-[260px] sm:w-auto sm:max-w-none shrink-0 inline-flex items-center justify-center gap-2 rounded-full bg-rg-primary hover:bg-rg-primary-hover text-white text-sm sm:text-base font-semibold px-7 py-3 shadow-sm transition-colors"
           >
+            <WhatsAppIcon className="w-4 h-4 shrink-0" />
             <span>Chat Now</span>
-            <ArrowRight className="w-4 h-4" />
+            <ArrowRight className="w-4 h-4 shrink-0" />
           </a>
         </section>
 

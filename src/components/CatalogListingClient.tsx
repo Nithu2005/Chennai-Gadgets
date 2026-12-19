@@ -12,9 +12,10 @@ import {
 } from 'lucide-react';
 import { StoreHeader } from '@/components/StoreHeader';
 import { TrustFooter } from '@/components/TrustFooter';
+import { STOREFRONT_DISPLAY_CATEGORIES } from '@/components/CategoryIcons';
 import { ProductCard } from '@/components/ProductCard';
 import { calculateDiscountPercent, formatINR } from '@/lib/format';
-import { PRODUCT_CATEGORIES, type Product } from '@/types/product';
+import type { Product } from '@/types/product';
 import type { StoreSettings } from '@/types/store';
 
 export type SortOption =
@@ -33,6 +34,7 @@ interface CatalogListingClientProps {
   fixedCategory?: string;
   allowedCategories?: string[];
   isAllWatches?: boolean;
+  isAudioCombined?: boolean;
   initialQuery?: string;
   initialSort?: SortOption;
   initialTag?: string;
@@ -50,6 +52,7 @@ export function CatalogListingClient({
   fixedCategory,
   allowedCategories,
   isAllWatches = false,
+  isAudioCombined = false,
   initialQuery = '',
   initialSort = 'popularity',
   initialTag = '',
@@ -246,8 +249,12 @@ export function CatalogListingClient({
   const filteredAndSorted = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     const list = baseScopeProducts.filter((p) => {
-      if (!fixedCategory && selectedCategory !== 'All' && p.category !== selectedCategory) {
-        return false;
+      if (!fixedCategory && selectedCategory !== 'All') {
+        if (selectedCategory === 'Earbuds & Headphones') {
+          if (p.category !== 'Earbuds' && p.category !== 'Headphones') return false;
+        } else if (p.category !== selectedCategory) {
+          return false;
+        }
       }
       if (selectedBrand !== 'All' && p.brand.trim() !== selectedBrand) return false;
       if (selectedColour !== 'All' && p.colour.trim() !== selectedColour) return false;
@@ -350,7 +357,7 @@ export function CatalogListingClient({
         <div className="space-y-2">
           <p className="text-xs font-bold text-rg-rosewood">Category</p>
           <div className="space-y-1">
-            {['All', ...PRODUCT_CATEGORIES].map((cat) => (
+            {['All', ...STOREFRONT_DISPLAY_CATEGORIES].map((cat) => (
               <button
                 key={cat}
                 type="button"
@@ -555,6 +562,35 @@ export function CatalogListingClient({
               >
                 Women&apos;s Watches
               </Link>
+            </div>
+          )}
+
+          {isAudioCombined && (
+            <div
+              role="group"
+              aria-label="Filter audio products"
+              className="flex items-center gap-2 flex-wrap"
+            >
+              {(['All', 'Earbuds', 'Headphones'] as const).map((chip) => {
+                const active = selectedCategory === chip;
+                return (
+                  <button
+                    key={chip}
+                    type="button"
+                    onClick={() => {
+                      setSelectedCategory(chip);
+                      setPage(1);
+                    }}
+                    className={`px-4 py-1.5 rounded-full text-xs font-bold transition-colors ${
+                      active
+                        ? 'bg-rg-primary text-white'
+                        : 'bg-rg-tile text-rg-rosewood border border-rg-border hover:border-rg-accent'
+                    }`}
+                  >
+                    {chip}
+                  </button>
+                );
+              })}
             </div>
           )}
         </div>

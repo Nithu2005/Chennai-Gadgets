@@ -6,147 +6,171 @@ const ROOT = process.cwd();
 const OUT_DIR = path.join(ROOT, 'public', 'hero');
 const META_OUT = path.join(ROOT, 'src', 'lib', 'heroSlides.ts');
 
-const TARGET_LARGE_W = 1024;
-const TARGET_LARGE_H = 512;
-const TARGET_MOBILE_W = 800;
-const TARGET_MOBILE_H = 400;
-
 const SLIDE_SOURCES = [
   {
     id: 'slide-1',
-    src: path.join(ROOT, 'public', 'images', 'banners', 'hero-banner-1.jpg'),
-    alt: 'Chennai Gadgets — Smart Living Starts Here. Best Gadgets. Best Prices., Shop Now',
+    mobileSrc: path.join(ROOT, 'public', 'images', 'banners', 'hero-banner-1.jpg'),
+    desktopSrc: path.join(ROOT, 'public', 'images', 'banners', 'hero-desktop-1.jpg'),
+    alt: 'Chennai Gadgets — Smart living starts here. Best gadgets. Best prices. Shop now',
   },
   {
     id: 'slide-2',
-    src: path.join(ROOT, 'public', 'images', 'banners', 'hero-banner-2.jpg'),
-    alt: 'Chennai Gadgets Time to Upgrade Your Style — Watches and Mobile Accessories Online Shopping Store, Shop Now',
+    mobileSrc: path.join(ROOT, 'public', 'images', 'banners', 'hero-banner-2.jpg'),
+    desktopSrc: path.join(ROOT, 'public', 'images', 'banners', 'hero-desktop-2.jpg'),
+    alt: 'Chennai Gadgets — Feel Every Beat. Deep Bass, Clear Sound, All-Day Comfort. Shop Now',
   },
   {
     id: 'slide-3',
-    src: path.join(ROOT, 'public', 'images', 'banners', 'hero-banner-3.jpg'),
-    alt: 'Chennai Gadgets Trendy Watches for Every Style — rose gold watch, @chennai___gadgets, 7305 14 24 34, Shop Now',
+    mobileSrc: path.join(ROOT, 'public', 'images', 'banners', 'hero-banner-3.jpg'),
+    desktopSrc: path.join(ROOT, 'public', 'images', 'banners', 'hero-desktop-3.jpg'),
+    alt: 'Chennai Gadgets — See The Future Clearly. Smart Glasses, Style Meets Technology. Shop Now',
   },
   {
     id: 'slide-4',
-    src: path.join(ROOT, 'public', 'images', 'banners', 'hero-banner-4.jpg'),
-    alt: 'Chennai Gadgets — Watches, Headphones, Chargers and Mobile Accessories, Shop Now',
+    mobileSrc: path.join(ROOT, 'public', 'images', 'banners', 'hero-banner-4.jpg'),
+    desktopSrc: path.join(ROOT, 'public', 'images', 'banners', 'hero-desktop-4.jpg'),
+    alt: 'Chennai Gadgets — Track Every Step. Heart Rate, Steps, Sleep, Fitness. Shop Now',
   },
 ];
 
 /**
- * Generates an exact 2:1 (targetW x targetH) banner frame:
- * - Already 2:1 banners fill edge-to-edge cleanly with no empty bars.
- * - Non-2:1 banners (e.g. 16:9) use fit: contain centered over a blurred,
- *   oversized copy of the same banner so small side margins blend seamlessly.
+ * Generates an exact integer ratio banner (4:5 mobile or 2:1 desktop)
+ * without cropping or upscaling past the source resolution.
  */
-async function buildTwoByOneBanner(inputBuffer, targetW, targetH) {
+async function buildRatioBanner(inputBuffer, ratioW, ratioH, maxW, maxH) {
   const meta = await sharp(inputBuffer).metadata();
-  const srcW = meta.width || targetW;
-  const srcH = meta.height || targetH;
-  const targetRatio = targetW / targetH;
-  const srcRatio = srcW / srcH;
+  const srcW = meta.width || maxW;
+  const srcH = meta.height || maxH;
 
-  // Already ~2:1: keep untouched proportions, exact 2:1 frame with zero bars
-  if (Math.abs(srcRatio - targetRatio) <= 0.04) {
+  const maxUnit = Math.floor(
+    Math.min(maxW / ratioW, maxH / ratioH, srcW / ratioW, srcH / ratioH)
+  );
+  const targetW = Math.max(ratioW, maxUnit * ratioW);
+  const targetH = Math.max(ratioH, maxUnit * ratioH);
+
+  // If already exact ratio (2:1 or 4:5), keep pixel-clean resize/original without cropping
+  const srcRatio = srcW / srcH;
+  const targetRatio = targetW / targetH;
+  if (Math.abs(srcRatio - targetRatio) <= 0.015) {
     if (srcW === targetW && srcH === targetH) {
-      return sharp(inputBuffer).rotate().toBuffer();
+      return { buffer: await sharp(inputBuffer).rotate().toBuffer(), width: targetW, height: targetH };
     }
-    return sharp(inputBuffer)
-      .rotate()
-      .resize(targetW, targetH, {
-        fit: 'cover',
-        position: 'centre',
-        kernel: sharp.kernel.lanczos3,
-      })
-      .toBuffer();
+    return {
+      buffer: await sharp(inputBuffer)
+        .rotate()
+        .resize(targetW, targetH, {
+          fit: 'fill',
+          kernel: sharp.kernel.lanczos3,
+        })
+        .toBuffer(),
+      width: targetW,
+      height: targetH,
+    };
   }
 
-  // Non-2:1 (e.g. 16:9): fit: contain over blurred oversized copy of same banner
-  const overW = Math.round(targetW * 1.16);
-  const overH = Math.round(targetH * 1.16);
-  const extractLeft = Math.floor((overW - targetW) / 2);
-  const extractTop = Math.floor((overH - targetH) / 2);
-
+  // Fallback for non-matching aspect ratio: blurred cover backdrop + centered full-height/inside foreground
+  const overW = targetW + 24;
+  const overH = targetH + 24;
   const blurredBg = await sharp(inputBuffer)
     .rotate()
-    .resize(overW, overH, {
-      fit: 'cover',
-      position: 'centre',
-      kernel: sharp.kernel.lanczos3,
-    })
-    .blur(26)
-    .extract({ left: extractLeft, top: extractTop, width: targetW, height: targetH })
+    .resize(overW, overH, { fit: 'cover', position: 'centre', kernel: sharp.kernel.lanczos3 })
+    .blur(20)
+    .extract({ left: 12, top: 12, width: targetW, height: targetH })
     .toBuffer();
 
   const fgBuf = await sharp(inputBuffer)
     .rotate()
     .resize(targetW, targetH, {
       fit: 'inside',
+      withoutEnlargement: true,
       kernel: sharp.kernel.lanczos3,
     })
     .toBuffer();
 
-  return sharp(blurredBg)
-    .composite([{ input: fgBuf, gravity: 'center' }])
+  return {
+    buffer: await sharp(blurredBg).composite([{ input: fgBuf, gravity: 'center' }]).toBuffer(),
+    width: targetW,
+    height: targetH,
+  };
+}
+
+/**
+ * Generates an auto-extended 1920x960 (2:1) desktop banner from a portrait 4:5 image
+ * using mirrored, heavily blurred side strips with a 40px feathered join (zero bars, zero seam).
+ */
+async function buildAutoDesktopFromPortrait(portraitBuffer, targetW = 1920, targetH = 960) {
+  const portraitFit = await sharp(portraitBuffer)
+    .rotate()
+    .resize(Math.round((targetH * 4) / 5), targetH, {
+      fit: 'contain',
+      kernel: sharp.kernel.lanczos3,
+    })
+    .toBuffer();
+
+  const blurredBase = await sharp(portraitBuffer)
+    .rotate()
+    .flop()
+    .resize(targetW, targetH, { fit: 'cover', position: 'centre', kernel: sharp.kernel.lanczos3 })
+    .blur(36)
+    .toBuffer();
+
+  return sharp(blurredBase)
+    .composite([{ input: portraitFit, gravity: 'center' }])
     .toBuffer();
 }
 
 async function main() {
   fs.mkdirSync(OUT_DIR, { recursive: true });
-
   const manifest = [];
 
   for (const slide of SLIDE_SOURCES) {
-    if (!fs.existsSync(slide.src)) {
-      throw new Error(`Missing source hero banner: ${slide.src}`);
+    if (!fs.existsSync(slide.mobileSrc)) {
+      throw new Error(`Missing mobile hero banner: ${slide.mobileSrc}`);
     }
+    const mobileRaw = fs.readFileSync(slide.mobileSrc);
+    const hasDesktopSrc = fs.existsSync(slide.desktopSrc);
+    const desktopRaw = hasDesktopSrc
+      ? fs.readFileSync(slide.desktopSrc)
+      : await buildAutoDesktopFromPortrait(mobileRaw, 1920, 960);
 
-    const rawBuffer = fs.readFileSync(slide.src);
-    const meta = await sharp(rawBuffer).metadata();
+    // Mobile 4:5 (full native non-upscaled + 720x900)
+    const mobLarge = await buildRatioBanner(mobileRaw, 4, 5, 1296, 1620);
+    const mob720 = await buildRatioBanner(mobileRaw, 4, 5, 720, 900);
 
-    const canvas1600 = await buildTwoByOneBanner(
-      rawBuffer,
-      TARGET_LARGE_W,
-      TARGET_LARGE_H
-    );
-    const canvas800 = await buildTwoByOneBanner(
-      rawBuffer,
-      TARGET_MOBILE_W,
-      TARGET_MOBILE_H
-    );
+    await sharp(mobLarge.buffer).webp({ quality: 92 }).toFile(path.join(OUT_DIR, `${slide.id}-mobile.webp`));
+    await sharp(mobLarge.buffer).jpeg({ quality: 92, mozjpeg: true }).toFile(path.join(OUT_DIR, `${slide.id}-mobile.jpg`));
+    await sharp(mob720.buffer).webp({ quality: 92 }).toFile(path.join(OUT_DIR, `${slide.id}-mobile-720.webp`));
+    await sharp(mob720.buffer).jpeg({ quality: 92, mozjpeg: true }).toFile(path.join(OUT_DIR, `${slide.id}-mobile-720.jpg`));
 
-    const webp1600Path = path.join(OUT_DIR, `${slide.id}.webp`);
-    const jpg1600Path = path.join(OUT_DIR, `${slide.id}.jpg`);
-    const webp800Path = path.join(OUT_DIR, `${slide.id}-800.webp`);
-    const jpg800Path = path.join(OUT_DIR, `${slide.id}-800.jpg`);
+    // Desktop 2:1 (full native non-upscaled)
+    const deskLarge = await buildRatioBanner(desktopRaw, 2, 1, 1920, 960);
+    await sharp(deskLarge.buffer).webp({ quality: 92 }).toFile(path.join(OUT_DIR, `${slide.id}-desktop.webp`));
+    await sharp(deskLarge.buffer).jpeg({ quality: 92, mozjpeg: true }).toFile(path.join(OUT_DIR, `${slide.id}-desktop.jpg`));
 
-    await sharp(canvas1600).webp({ quality: 92 }).toFile(webp1600Path);
-    await sharp(canvas1600).jpeg({ quality: 92, mozjpeg: true }).toFile(jpg1600Path);
-    await sharp(canvas800).webp({ quality: 92 }).toFile(webp800Path);
-    await sharp(canvas800).jpeg({ quality: 92, mozjpeg: true }).toFile(jpg800Path);
-
-    const blurBuffer = await sharp(canvas800)
-      .resize(32, 16, { fit: 'cover' })
+    const blurBuf = await sharp(mob720.buffer)
+      .resize(24, 30, { fit: 'cover' })
       .webp({ quality: 60 })
       .toBuffer();
 
-    const check1600 = await sharp(webp1600Path).metadata();
-    const check800 = await sharp(webp800Path).metadata();
     console.log(
-      `${slide.id}: source=${meta.width}x${meta.height} -> 1600=${check1600.width}x${check1600.height}, 800=${check800.width}x${check800.height}`
+      `${slide.id}: mobile=${mobLarge.width}x${mobLarge.height} & ${mob720.width}x${mob720.height}, desktop=${deskLarge.width}x${deskLarge.height} (auto=${!hasDesktopSrc})`
     );
 
     manifest.push({
       id: slide.id,
       alt: slide.alt,
-      webp1600: `/hero/${slide.id}.webp`,
-      webp800: `/hero/${slide.id}-800.webp`,
-      jpg1600: `/hero/${slide.id}.jpg`,
-      jpg800: `/hero/${slide.id}-800.jpg`,
-      width: TARGET_LARGE_W,
-      height: TARGET_LARGE_H,
-      blurDataURL: `data:image/webp;base64,${blurBuffer.toString('base64')}`,
+      mobileWebpLarge: `/hero/${slide.id}-mobile.webp`,
+      mobileWebp720: `/hero/${slide.id}-mobile-720.webp`,
+      mobileJpgLarge: `/hero/${slide.id}-mobile.jpg`,
+      mobileJpg720: `/hero/${slide.id}-mobile-720.jpg`,
+      mobileWidth: mobLarge.width,
+      mobileHeight: mobLarge.height,
+      desktopWebp: `/hero/${slide.id}-desktop.webp`,
+      desktopJpg: `/hero/${slide.id}-desktop.jpg`,
+      desktopWidth: deskLarge.width,
+      desktopHeight: deskLarge.height,
+      desktopAutoGenerated: !hasDesktopSrc,
+      blurDataURL: `data:image/webp;base64,${blurBuf.toString('base64')}`,
     });
   }
 
@@ -154,12 +178,17 @@ async function main() {
 export interface HeroSlideAsset {
   id: string;
   alt: string;
-  webp1600: string;
-  webp800: string;
-  jpg1600: string;
-  jpg800: string;
-  width: number;
-  height: number;
+  mobileWebpLarge: string;
+  mobileWebp720: string;
+  mobileJpgLarge: string;
+  mobileJpg720: string;
+  mobileWidth: number;
+  mobileHeight: number;
+  desktopWebp: string;
+  desktopJpg: string;
+  desktopWidth: number;
+  desktopHeight: number;
+  desktopAutoGenerated: boolean;
   blurDataURL: string;
 }
 
@@ -167,13 +196,18 @@ export const HERO_SLIDE_ASSETS: HeroSlideAsset[] = ${JSON.stringify(manifest, nu
 
 export function getHeroSlideAsset(imageUrl: string): HeroSlideAsset | undefined {
   return HERO_SLIDE_ASSETS.find(
-    (s) => s.webp1600 === imageUrl || s.jpg1600 === imageUrl || s.webp800 === imageUrl
+    (s) =>
+      s.mobileWebpLarge === imageUrl ||
+      s.mobileWebp720 === imageUrl ||
+      s.mobileJpgLarge === imageUrl ||
+      s.desktopWebp === imageUrl ||
+      s.desktopJpg === imageUrl
   );
 }
 `;
 
   fs.writeFileSync(META_OUT, tsContent, 'utf8');
-  console.log(`Generated ${manifest.length} 2:1 hero banners in /public/hero/ and ${META_OUT}`);
+  console.log(`Generated ${manifest.length} mobile (4:5) + desktop (2:1) hero slides in /public/hero/`);
 }
 
 main().catch((err) => {

@@ -1,3 +1,4 @@
+import type { DisplayCategory } from '@/components/CategoryIcons';
 import type { ProductCategory } from '@/types/product';
 
 export interface HeroBanner {
@@ -7,6 +8,8 @@ export interface HeroBanner {
   cta_text: string;
   cta_href: string;
   image_url: string;
+  image_desktop?: string;
+  desktop_auto_generated?: boolean;
   bg_gradient: string;
   sort_order: number;
   is_active: boolean;
@@ -68,7 +71,7 @@ export interface StoreSettings {
   whatsapp_number: string;
   shop_address: string;
   support_email: string;
-  category_images: Partial<Record<ProductCategory, string>>;
+  category_images: Partial<Record<DisplayCategory, string>>;
   policies: StorePolicies;
 }
 

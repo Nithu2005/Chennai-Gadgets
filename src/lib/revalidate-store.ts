@@ -12,6 +12,7 @@ export function revalidateStorefrontPages(productIds: string[] = []) {
     '/men-watches',
     '/women-watches',
     '/smart-watches',
+    '/earbuds-headphones',
     '/earbuds',
     '/headphones',
     '/accessories',

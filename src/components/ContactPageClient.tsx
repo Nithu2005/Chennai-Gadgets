@@ -6,6 +6,7 @@ import { StoreHeader } from '@/components/StoreHeader';
 import { TrustFooter } from '@/components/TrustFooter';
 import { InstagramIcon, WhatsAppIcon } from '@/components/StoreLogo';
 import { useWhatsAppLink } from '@/hooks/useWhatsAppLink';
+import { formatPhonePairs } from '@/lib/format';
 import { SITE_CONFIG } from '@/lib/siteConfig';
 import { GENERAL_WHATSAPP_MESSAGE } from '@/lib/whatsapp';
 import type { StoreSettings } from '@/types/store';
@@ -54,9 +55,9 @@ export function ContactPageClient({ settings }: { settings: StoreSettings }) {
                   </p>
                   <a
                     href={`tel:+91${wa.replace(/\D/g, '').slice(-10)}`}
-                    className="text-base font-extrabold text-rg-rosewood hover:text-rg-accent"
+                    className="text-base font-extrabold text-rg-rosewood hover:text-rg-accent tabular-nums whitespace-nowrap"
                   >
-                    +91 {wa}
+                    +91 {formatPhonePairs(wa)}
                   </a>
                   <p className="text-xs text-rg-muted-on-white">Mon–Sat, 10 AM – 8 PM</p>
                 </div>

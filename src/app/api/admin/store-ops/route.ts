@@ -101,17 +101,19 @@ export async function POST(request: Request) {
           title: String(payload.title ?? '').trim(),
           subtitle: String(payload.subtitle ?? '').trim(),
           cta_text: String(payload.cta_text ?? 'Shop Now').trim(),
-          cta_href: String(payload.cta_href ?? '/shop').trim(),
+          cta_href: String(payload.cta_href ?? '#new-arrivals').trim(),
           image_url: String(payload.image_url ?? '').trim(),
+          image_desktop: String(payload.image_desktop ?? '').trim(),
+          desktop_auto_generated: Boolean(payload.desktop_auto_generated),
           bg_gradient:
             typeof payload.bg_gradient === 'string' && payload.bg_gradient.trim()
               ? payload.bg_gradient.trim()
-              : 'from-[#FDEEE6] via-[#F7D7CA] to-[#F1C3B2]',
+              : 'cover',
           sort_order: Number(payload.sort_order) || 0,
           is_active: typeof payload.is_active === 'boolean' ? payload.is_active : true,
         };
         if (!row.title || !row.image_url) {
-          return NextResponse.json({ error: 'Title and image URL are required.' }, { status: 400 });
+          return NextResponse.json({ error: 'Title and mobile image URL are required.' }, { status: 400 });
         }
         const query = id
           ? db.from('hero_banners').update(row).eq('id', id).select('*').single()

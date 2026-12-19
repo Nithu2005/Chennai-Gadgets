@@ -14,6 +14,7 @@ interface CategoryRouteConfig {
   fixedCategory?: ProductCategory;
   allowedCategories?: ProductCategory[];
   isAllWatches?: boolean;
+  isAudioCombined?: boolean;
 }
 
 const CATEGORY_ROUTE_MAP: Record<string, CategoryRouteConfig> = {
@@ -41,6 +42,13 @@ const CATEGORY_ROUTE_MAP: Record<string, CategoryRouteConfig> = {
     subtitle: 'AMOLED displays, Bluetooth calling & fitness tracking smart watches.',
     breadcrumb: 'Smart Watches',
     fixedCategory: 'Smart Watches',
+  },
+  'earbuds-headphones': {
+    title: 'Earbuds & Headphones',
+    subtitle: 'True wireless earbuds, over-ear ANC headphones & crisp studio audio.',
+    breadcrumb: 'Earbuds & Headphones',
+    allowedCategories: ['Earbuds', 'Headphones'],
+    isAudioCombined: true,
   },
   earbuds: {
     title: 'Wireless Earbuds',
@@ -106,6 +114,7 @@ export default async function CategorySlugPage({
       fixedCategory={cfg.fixedCategory}
       allowedCategories={cfg.allowedCategories}
       isAllWatches={cfg.isAllWatches}
+      isAudioCombined={cfg.isAudioCombined}
     />
   );
 }
