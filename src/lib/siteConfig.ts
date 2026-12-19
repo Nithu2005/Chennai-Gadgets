@@ -29,10 +29,13 @@ export const SITE_CONFIG = {
     process.env.NEXT_PUBLIC_SITE_URL?.trim().replace(/\/$/, '') ||
     'https://chennai-gadgets.vercel.app',
   logo: {
-    main: '/logo.png',
-    icon192: '/logo-192.png',
-    icon64: '/logo-64.png',
-    appleTouchIcon: '/apple-touch-icon.png',
-    favicon: '/favicon.ico',
+    main: '/logo.png?v=3',
+    icon512: '/logo-512.png?v=3',
+    icon192: '/logo-192.png?v=3',
+    icon96: '/logo-96.png?v=3',
+    icon64: '/logo-64.png?v=3',
+    appleTouchIcon: '/apple-touch-icon.png?v=3',
+    favicon: '/favicon.ico?v=3',
+    ogImage: '/og-image.png?v=3',
   },
 } as const;

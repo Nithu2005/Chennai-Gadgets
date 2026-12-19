@@ -47,10 +47,12 @@ export const metadata: Metadata = {
   ],
   icons: {
     icon: [
-      { url: SITE_CONFIG.logo.favicon, sizes: '48x48' },
+      { url: SITE_CONFIG.logo.favicon, sizes: '32x32 48x48' },
       { url: SITE_CONFIG.logo.icon64, sizes: '64x64', type: 'image/png' },
+      { url: SITE_CONFIG.logo.icon96, sizes: '96x96', type: 'image/png' },
       { url: SITE_CONFIG.logo.icon192, sizes: '192x192', type: 'image/png' },
     ],
+    shortcut: [{ url: SITE_CONFIG.logo.favicon }],
     apple: [
       { url: SITE_CONFIG.logo.appleTouchIcon, sizes: '180x180', type: 'image/png' },
     ],
@@ -65,19 +67,19 @@ export const metadata: Metadata = {
     url: SITE_CONFIG.siteUrl,
     images: [
       {
-        url: SITE_CONFIG.logo.main,
-        width: 512,
-        height: 512,
+        url: SITE_CONFIG.logo.ogImage,
+        width: 1200,
+        height: 630,
         alt: `${SITE_CONFIG.name} — ${SITE_CONFIG.tagline}`,
       },
     ],
   },
   twitter: {
-    card: 'summary',
+    card: 'summary_large_image',
     title: `${SITE_CONFIG.name} | ${SITE_CONFIG.tagline}`,
     description:
       'Shop Watches, Smart Watches, Earbuds, Headphones & Gadgets with instant WhatsApp ordering.',
-    images: [SITE_CONFIG.logo.main],
+    images: [SITE_CONFIG.logo.ogImage],
   },
 };
 
@@ -92,7 +94,7 @@ export default function RootLayout({
     name: SITE_CONFIG.name,
     description: `${SITE_CONFIG.name} — ${SITE_CONFIG.tagline}`,
     url: SITE_CONFIG.siteUrl,
-    image: `${SITE_CONFIG.siteUrl}${SITE_CONFIG.logo.main}`,
+    image: `${SITE_CONFIG.siteUrl}${SITE_CONFIG.logo.ogImage}`,
     logo: `${SITE_CONFIG.siteUrl}${SITE_CONFIG.logo.main}`,
     telephone: `+${SITE_CONFIG.phoneE164}`,
     email: SITE_CONFIG.email,

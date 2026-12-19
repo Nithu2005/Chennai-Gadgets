@@ -128,13 +128,13 @@ export function HeroCarousel({ banners }: { banners: HeroBanner[] }) {
   return (
     <section
       aria-label="Featured Storefront Banners"
-      className="w-full md:max-w-[1280px] md:mx-auto m-0 p-0"
+      className="w-full md:max-w-[1280px] md:mx-auto py-2 md:py-0 m-0 px-0"
     >
       <h1 className="sr-only">
         Chennai Gadgets — Smart Living Starts Here. Best Gadgets. Best Prices.
       </h1>
 
-      {/* Gapless full-bleed viewport: 4:5 on mobile (100vw), 2:1 on tablet/desktop (max 1280px) */}
+      {/* Gapless full-bleed viewport: 1:1 square (max 62svh) on mobile, 2:1 on tablet/desktop */}
       <div
         onPointerEnter={(e) => {
           if (e.pointerType !== 'mouse') return;
@@ -176,7 +176,7 @@ export function HeroCarousel({ banners }: { banners: HeroBanner[] }) {
           }
           resetHoldTimer();
         }}
-        className="relative w-full aspect-[4/5] md:aspect-[2/1] overflow-hidden md:rounded-b-2xl m-0 p-0 touch-pan-y"
+        className="relative w-full aspect-square max-h-[62svh] md:max-h-none md:aspect-[2/1] overflow-hidden md:rounded-b-2xl m-0 p-0 touch-pan-y"
       >
         <div
           onTransitionEnd={handleTransitionEnd}
@@ -197,12 +197,16 @@ export function HeroCarousel({ banners }: { banners: HeroBanner[] }) {
             const isFirstRealSlide = !isClone && realIdx === 0;
             const isNextPreloadSlide =
               !isClone && realIdx === nextRealIndex && firstLoaded;
-            const slideAsset = getHeroSlideAsset(slide.image_url);
+            const slideAsset = getHeroSlideAsset(
+              slide.image_mobile_square || slide.image_url
+            );
             const href = slide.cta_href?.trim() || DEFAULT_HERO_TARGET;
             const altText = slideAsset?.alt || slide.title;
             const desktopSrc =
               slideAsset?.desktopWebp || slide.image_desktop || slide.image_url;
-            const mobileSrc = slideAsset?.mobileWebpLarge || slide.image_url;
+            const mobileSrc =
+              slideAsset?.squareWebp || slide.image_mobile_square || slide.image_url;
+            const focalPos = slide.object_position?.trim() || '50% 45%';
 
             const pictureEl = (
               <picture className="block w-full h-full m-0 p-0">
@@ -223,13 +227,13 @@ export function HeroCarousel({ banners }: { banners: HeroBanner[] }) {
                     <source
                       media="(max-width: 767px)"
                       type="image/webp"
-                      srcSet={`${slideAsset.mobileWebp720} 720w, ${slideAsset.mobileWebpLarge} ${slideAsset.mobileWidth}w`}
+                      srcSet={`${slideAsset.squareWebp720} 720w, ${slideAsset.squareWebp} ${slideAsset.squareWidth}w`}
                       sizes="100vw"
                     />
                     <source
                       media="(max-width: 767px)"
                       type="image/jpeg"
-                      srcSet={`${slideAsset.mobileJpg720} 720w, ${slideAsset.mobileJpgLarge} ${slideAsset.mobileWidth}w`}
+                      srcSet={`${slideAsset.squareJpg720} 720w, ${slideAsset.squareJpg} ${slideAsset.squareWidth}w`}
                       sizes="100vw"
                     />
                   </>
@@ -259,7 +263,8 @@ export function HeroCarousel({ banners }: { banners: HeroBanner[] }) {
                   onLoad={
                     isFirstRealSlide ? () => setFirstLoaded(true) : undefined
                   }
-                  className="block w-full h-full object-cover object-center"
+                  style={{ objectPosition: focalPos }}
+                  className="block w-full h-full object-cover md:!object-center"
                 />
               </picture>
             );
@@ -327,10 +332,10 @@ export function HeroCarousel({ banners }: { banners: HeroBanner[] }) {
         )}
       </div>
 
-      {/* Dots & Pause/Play Below Banner */}
+      {/* Dots & Pause/Play Same Row Directly Below Banner (8px margin) */}
       {isLooping && (
         <div
-          className="mt-3 flex items-center justify-center gap-2.5"
+          className="mt-2 flex items-center justify-center gap-2.5"
           aria-label="Hero banner controls"
         >
           <div className="flex items-center gap-2" aria-label="Slide indicators">

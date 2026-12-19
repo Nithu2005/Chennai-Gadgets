@@ -7,7 +7,7 @@ Production-ready e-commerce storefront for **Chennai Gadgets** built with **Next
 ## Features
 
 ### Public Customer Storefront (No Login Required)
-- **Design**: White-and-blue storefront with official round Chennai Gadgets badge logo ([logo.png](public/logo.png)), promotional hero banner carousel, 7 real-photo category tiles (`Men's Watches`, `Women's Watches`, `Smart Watches`, `Earbuds`, `Headphones`, `Accessories`, `Home Gadgets`), auto-scrolling `"New Arrivals"`, `"Our Products"` grid, `"Order on WhatsApp 7305142434"`, Instagram (`@chennai___gadgets`), and Nesapakkam store footer.
+- **Design**: Rose-gold and white storefront with the official round gold-and-maroon Chennai Gadgets badge logo ([logo.png](public/logo.png)), gapless hero banner carousel, 6 category tiles (`Men's Watches`, `Women's Watches`, `Smart Watches`, `Earbuds & Headphones`, `Accessories`, `Home Gadgets`), auto-scrolling `"New Arrivals"` & `"Best Sellers"`, `"Order on WhatsApp 73 05 14 24 34"`, Instagram (`@chennai___gadgets`), and Nesapakkam store footer.
 - **Search & Category Filtering**: Filter by category or search products by name/description in real time.
 - **Product Detail Pages (`/products/[id]`)**: Full product image, INR pricing (`₹1,999` format), stock badge, description, `"Add to Cart"`, and `"Buy on WhatsApp"` pre-filled message.
 - **Persistent Cart (`localStorage`)**: Add, remove, adjust quantities, view cart drawer or `/cart` page, and place orders via `"Order on WhatsApp"` with itemized products, quantities, prices, grand total, and `"Name & delivery address:"`.

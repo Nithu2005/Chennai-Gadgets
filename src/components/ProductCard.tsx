@@ -10,6 +10,7 @@ import { useStoreCustomer } from '@/context/StoreCustomerContext';
 import { useInfiniteSlider } from '@/hooks/useInfiniteSlider';
 import { useWhatsAppLink } from '@/hooks/useWhatsAppLink';
 import { calculateDiscountPercent, formatINR } from '@/lib/format';
+import { SITE_CONFIG } from '@/lib/siteConfig';
 import { getProductCanonicalPath } from '@/lib/validation/product';
 import {
   buildProductShareUrl,
@@ -50,7 +51,7 @@ export function ProductCardMedia({
   className = '',
   paddingClass = 'p-1.5',
 }: ProductCardMediaProps) {
-  const safeImages = images.length > 0 ? images : ['/images/logo.png'];
+  const safeImages = images.length > 0 ? images : [SITE_CONFIG.logo.main];
   const [hovered, setHovered] = useState(false);
   const [hoverIdx, setHoverIdx] = useState(0);
   const [primaryLoaded, setPrimaryLoaded] = useState(false);

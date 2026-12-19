@@ -10,33 +10,33 @@ const SLIDE_SOURCES = [
   {
     id: 'slide-1',
     mobileSrc: path.join(ROOT, 'public', 'images', 'banners', 'hero-banner-1.jpg'),
+    squareSrc: path.join(ROOT, 'public', 'images', 'banners', 'hero-square-1.jpg'),
     desktopSrc: path.join(ROOT, 'public', 'images', 'banners', 'hero-desktop-1.jpg'),
     alt: 'Chennai Gadgets — Smart living starts here. Best gadgets. Best prices. Shop now',
   },
   {
     id: 'slide-2',
     mobileSrc: path.join(ROOT, 'public', 'images', 'banners', 'hero-banner-2.jpg'),
+    squareSrc: path.join(ROOT, 'public', 'images', 'banners', 'hero-square-2.jpg'),
     desktopSrc: path.join(ROOT, 'public', 'images', 'banners', 'hero-desktop-2.jpg'),
     alt: 'Chennai Gadgets — Feel Every Beat. Deep Bass, Clear Sound, All-Day Comfort. Shop Now',
   },
   {
     id: 'slide-3',
     mobileSrc: path.join(ROOT, 'public', 'images', 'banners', 'hero-banner-3.jpg'),
+    squareSrc: path.join(ROOT, 'public', 'images', 'banners', 'hero-square-3.jpg'),
     desktopSrc: path.join(ROOT, 'public', 'images', 'banners', 'hero-desktop-3.jpg'),
     alt: 'Chennai Gadgets — See The Future Clearly. Smart Glasses, Style Meets Technology. Shop Now',
   },
   {
     id: 'slide-4',
     mobileSrc: path.join(ROOT, 'public', 'images', 'banners', 'hero-banner-4.jpg'),
+    squareSrc: path.join(ROOT, 'public', 'images', 'banners', 'hero-square-4.jpg'),
     desktopSrc: path.join(ROOT, 'public', 'images', 'banners', 'hero-desktop-4.jpg'),
     alt: 'Chennai Gadgets — Track Every Step. Heart Rate, Steps, Sleep, Fitness. Shop Now',
   },
 ];
 
-/**
- * Generates an exact integer ratio banner (4:5 mobile or 2:1 desktop)
- * without cropping or upscaling past the source resolution.
- */
 async function buildRatioBanner(inputBuffer, ratioW, ratioH, maxW, maxH) {
   const meta = await sharp(inputBuffer).metadata();
   const srcW = meta.width || maxW;
@@ -48,7 +48,6 @@ async function buildRatioBanner(inputBuffer, ratioW, ratioH, maxW, maxH) {
   const targetW = Math.max(ratioW, maxUnit * ratioW);
   const targetH = Math.max(ratioH, maxUnit * ratioH);
 
-  // If already exact ratio (2:1 or 4:5), keep pixel-clean resize/original without cropping
   const srcRatio = srcW / srcH;
   const targetRatio = targetW / targetH;
   if (Math.abs(srcRatio - targetRatio) <= 0.015) {
@@ -58,17 +57,13 @@ async function buildRatioBanner(inputBuffer, ratioW, ratioH, maxW, maxH) {
     return {
       buffer: await sharp(inputBuffer)
         .rotate()
-        .resize(targetW, targetH, {
-          fit: 'fill',
-          kernel: sharp.kernel.lanczos3,
-        })
+        .resize(targetW, targetH, { fit: 'fill', kernel: sharp.kernel.lanczos3 })
         .toBuffer(),
       width: targetW,
       height: targetH,
     };
   }
 
-  // Fallback for non-matching aspect ratio: blurred cover backdrop + centered full-height/inside foreground
   const overW = targetW + 24;
   const overH = targetH + 24;
   const blurredBg = await sharp(inputBuffer)
@@ -94,66 +89,43 @@ async function buildRatioBanner(inputBuffer, ratioW, ratioH, maxW, maxH) {
   };
 }
 
-/**
- * Generates an auto-extended 1920x960 (2:1) desktop banner from a portrait 4:5 image
- * using mirrored, heavily blurred side strips with a 40px feathered join (zero bars, zero seam).
- */
-async function buildAutoDesktopFromPortrait(portraitBuffer, targetW = 1920, targetH = 960) {
-  const portraitFit = await sharp(portraitBuffer)
-    .rotate()
-    .resize(Math.round((targetH * 4) / 5), targetH, {
-      fit: 'contain',
-      kernel: sharp.kernel.lanczos3,
-    })
-    .toBuffer();
-
-  const blurredBase = await sharp(portraitBuffer)
-    .rotate()
-    .flop()
-    .resize(targetW, targetH, { fit: 'cover', position: 'centre', kernel: sharp.kernel.lanczos3 })
-    .blur(36)
-    .toBuffer();
-
-  return sharp(blurredBase)
-    .composite([{ input: portraitFit, gravity: 'center' }])
-    .toBuffer();
-}
-
 async function main() {
   fs.mkdirSync(OUT_DIR, { recursive: true });
   const manifest = [];
 
   for (const slide of SLIDE_SOURCES) {
-    if (!fs.existsSync(slide.mobileSrc)) {
-      throw new Error(`Missing mobile hero banner: ${slide.mobileSrc}`);
-    }
     const mobileRaw = fs.readFileSync(slide.mobileSrc);
-    const hasDesktopSrc = fs.existsSync(slide.desktopSrc);
-    const desktopRaw = hasDesktopSrc
-      ? fs.readFileSync(slide.desktopSrc)
-      : await buildAutoDesktopFromPortrait(mobileRaw, 1920, 960);
+    const squareRaw = fs.readFileSync(slide.squareSrc);
+    const desktopRaw = fs.readFileSync(slide.desktopSrc);
 
-    // Mobile 4:5 (full native non-upscaled + 720x900)
+    // 4:5 fallback
     const mobLarge = await buildRatioBanner(mobileRaw, 4, 5, 1296, 1620);
     const mob720 = await buildRatioBanner(mobileRaw, 4, 5, 720, 900);
-
     await sharp(mobLarge.buffer).webp({ quality: 92 }).toFile(path.join(OUT_DIR, `${slide.id}-mobile.webp`));
     await sharp(mobLarge.buffer).jpeg({ quality: 92, mozjpeg: true }).toFile(path.join(OUT_DIR, `${slide.id}-mobile.jpg`));
     await sharp(mob720.buffer).webp({ quality: 92 }).toFile(path.join(OUT_DIR, `${slide.id}-mobile-720.webp`));
     await sharp(mob720.buffer).jpeg({ quality: 92, mozjpeg: true }).toFile(path.join(OUT_DIR, `${slide.id}-mobile-720.jpg`));
 
-    // Desktop 2:1 (full native non-upscaled)
+    // 1:1 square mobile (non-upscaled + 720x720)
+    const sqLarge = await buildRatioBanner(squareRaw, 1, 1, 1200, 1200);
+    const sq720 = await buildRatioBanner(squareRaw, 1, 1, 720, 720);
+    await sharp(sqLarge.buffer).webp({ quality: 92 }).toFile(path.join(OUT_DIR, `${slide.id}-square.webp`));
+    await sharp(sqLarge.buffer).jpeg({ quality: 92, mozjpeg: true }).toFile(path.join(OUT_DIR, `${slide.id}-square.jpg`));
+    await sharp(sq720.buffer).webp({ quality: 92 }).toFile(path.join(OUT_DIR, `${slide.id}-square-720.webp`));
+    await sharp(sq720.buffer).jpeg({ quality: 92, mozjpeg: true }).toFile(path.join(OUT_DIR, `${slide.id}-square-720.jpg`));
+
+    // 2:1 desktop
     const deskLarge = await buildRatioBanner(desktopRaw, 2, 1, 1920, 960);
     await sharp(deskLarge.buffer).webp({ quality: 92 }).toFile(path.join(OUT_DIR, `${slide.id}-desktop.webp`));
     await sharp(deskLarge.buffer).jpeg({ quality: 92, mozjpeg: true }).toFile(path.join(OUT_DIR, `${slide.id}-desktop.jpg`));
 
-    const blurBuf = await sharp(mob720.buffer)
-      .resize(24, 30, { fit: 'cover' })
+    const blurBuf = await sharp(sq720.buffer)
+      .resize(24, 24, { fit: 'cover' })
       .webp({ quality: 60 })
       .toBuffer();
 
     console.log(
-      `${slide.id}: mobile=${mobLarge.width}x${mobLarge.height} & ${mob720.width}x${mob720.height}, desktop=${deskLarge.width}x${deskLarge.height} (auto=${!hasDesktopSrc})`
+      `${slide.id}: square=${sqLarge.width}x${sqLarge.height} & 720, mobile45=${mobLarge.width}x${mobLarge.height}, desktop=${deskLarge.width}x${deskLarge.height}`
     );
 
     manifest.push({
@@ -165,11 +137,17 @@ async function main() {
       mobileJpg720: `/hero/${slide.id}-mobile-720.jpg`,
       mobileWidth: mobLarge.width,
       mobileHeight: mobLarge.height,
+      squareWebp: `/hero/${slide.id}-square.webp`,
+      squareWebp720: `/hero/${slide.id}-square-720.webp`,
+      squareJpg: `/hero/${slide.id}-square.jpg`,
+      squareJpg720: `/hero/${slide.id}-square-720.jpg`,
+      squareWidth: sqLarge.width,
+      squareHeight: sqLarge.height,
       desktopWebp: `/hero/${slide.id}-desktop.webp`,
       desktopJpg: `/hero/${slide.id}-desktop.jpg`,
       desktopWidth: deskLarge.width,
       desktopHeight: deskLarge.height,
-      desktopAutoGenerated: !hasDesktopSrc,
+      desktopAutoGenerated: false,
       blurDataURL: `data:image/webp;base64,${blurBuf.toString('base64')}`,
     });
   }
@@ -184,6 +162,12 @@ export interface HeroSlideAsset {
   mobileJpg720: string;
   mobileWidth: number;
   mobileHeight: number;
+  squareWebp: string;
+  squareWebp720: string;
+  squareJpg: string;
+  squareJpg720: string;
+  squareWidth: number;
+  squareHeight: number;
   desktopWebp: string;
   desktopJpg: string;
   desktopWidth: number;
@@ -200,6 +184,8 @@ export function getHeroSlideAsset(imageUrl: string): HeroSlideAsset | undefined 
       s.mobileWebpLarge === imageUrl ||
       s.mobileWebp720 === imageUrl ||
       s.mobileJpgLarge === imageUrl ||
+      s.squareWebp === imageUrl ||
+      s.squareWebp720 === imageUrl ||
       s.desktopWebp === imageUrl ||
       s.desktopJpg === imageUrl
   );
@@ -207,7 +193,7 @@ export function getHeroSlideAsset(imageUrl: string): HeroSlideAsset | undefined 
 `;
 
   fs.writeFileSync(META_OUT, tsContent, 'utf8');
-  console.log(`Generated ${manifest.length} mobile (4:5) + desktop (2:1) hero slides in /public/hero/`);
+  console.log(`Generated ${manifest.length} square (1:1), 4:5, and 2:1 hero slides in /public/hero/`);
 }
 
 main().catch((err) => {

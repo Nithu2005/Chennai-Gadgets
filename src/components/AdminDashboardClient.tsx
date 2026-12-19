@@ -42,6 +42,7 @@ import {
   generateAutoDesktopBannerFromMobile,
   processDesktopHeroBannerFile,
   processHeroBannerFile,
+  processSquareHeroBannerFile,
 } from '@/lib/image/compress';
 import { POLICY_PAGES, type PolicySlug } from '@/lib/policies';
 import {
@@ -188,11 +189,15 @@ export function AdminDashboardClient({
   const [bannerCta, setBannerCta] = useState('Shop Now');
   const [bannerHref, setBannerHref] = useState('#new-arrivals');
   const [bannerImage, setBannerImage] = useState('');
+  const [bannerSquareImage, setBannerSquareImage] = useState('');
   const [bannerDesktopImage, setBannerDesktopImage] = useState('');
   const [bannerDesktopAuto, setBannerDesktopAuto] = useState(false);
+  const [bannerFocalPoint, setBannerFocalPoint] = useState('50% 45%');
   const [bannerLowResWarn, setBannerLowResWarn] = useState<string | null>(null);
+  const [bannerSquareWarn, setBannerSquareWarn] = useState<string | null>(null);
   const [bannerDesktopWarn, setBannerDesktopWarn] = useState<string | null>(null);
   const [uploadingBannerImg, setUploadingBannerImg] = useState(false);
+  const [uploadingSquareBannerImg, setUploadingSquareBannerImg] = useState(false);
   const [uploadingDesktopBannerImg, setUploadingDesktopBannerImg] = useState(false);
 
   // Coupon form state
@@ -357,6 +362,30 @@ export function AdminDashboardClient({
     const data = await res.json();
     if (!res.ok) throw new Error(data.error || 'Desktop banner image upload failed.');
     setBannerDesktopAuto(Boolean(processed.isWrongAspectRatio));
+    return data.url as string;
+  };
+
+  const uploadSquareHeroBannerImage = async (file: File): Promise<string> => {
+    setBannerSquareWarn(null);
+    const processed = await processSquareHeroBannerFile(file, 1200, 0.92);
+    const warnings: string[] = [];
+    if (processed.isWrongAspectRatio) {
+      warnings.push('Use a square 1:1 banner (1200 x 1200) for the best phone result.');
+    }
+    if (processed.isLowResolution) {
+      warnings.push(
+        `Low resolution (${processed.originalWidth}×${processed.originalHeight}px — width below 800px).`
+      );
+    }
+    if (warnings.length > 0) {
+      setBannerSquareWarn(warnings.join(' '));
+    }
+    const fd = new FormData();
+    fd.append('file', processed.file);
+    fd.append('kind', 'hero');
+    const res = await fetch('/api/admin/upload', { method: 'POST', body: fd });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || 'Square mobile banner upload failed.');
     return data.url as string;
   };
 
@@ -1170,9 +1199,11 @@ export function AdminDashboardClient({
                   subtitle: bannerSubtitle,
                   cta_text: bannerCta,
                   cta_href: bannerHref,
-                  image_url: bannerImage,
-                  image_desktop: bannerDesktopImage || bannerImage,
+                  image_url: bannerImage || bannerSquareImage,
+                  image_mobile_square: bannerSquareImage,
+                  image_desktop: bannerDesktopImage || bannerSquareImage || bannerImage,
                   desktop_auto_generated: bannerDesktopAuto,
+                  object_position: bannerFocalPoint,
                   sort_order: banners.length + 1,
                   is_active: true,
                 });
@@ -1180,9 +1211,12 @@ export function AdminDashboardClient({
                 setBannerTitle('');
                 setBannerSubtitle('');
                 setBannerImage('');
+                setBannerSquareImage('');
                 setBannerDesktopImage('');
                 setBannerDesktopAuto(false);
+                setBannerFocalPoint('50% 45%');
                 setBannerLowResWarn(null);
+                setBannerSquareWarn(null);
                 setBannerDesktopWarn(null);
                 setBannerMsg({ type: 'ok', text: 'Hero banner added.' });
               }}
@@ -1217,13 +1251,20 @@ export function AdminDashboardClient({
                 placeholder="Link (e.g. /women-watches/rose-gold-vintage-digital-watch)"
                 className="px-3 py-2 rounded-xl border border-slate-200 text-sm"
               />
-              <div className="sm:col-span-2 grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="sm:col-span-2 grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <input
                   type="text"
-                  required
+                  required={!bannerSquareImage}
                   value={bannerImage}
                   onChange={(e) => setBannerImage(e.target.value)}
-                  placeholder="Mobile banner URL (4:5, 1296×1620) *"
+                  placeholder="Mobile banner URL (4:5 fallback)"
+                  className="px-3 py-2 rounded-xl border border-slate-200 text-sm"
+                />
+                <input
+                  type="text"
+                  value={bannerSquareImage}
+                  onChange={(e) => setBannerSquareImage(e.target.value)}
+                  placeholder="Mobile square URL (1:1, 1200×1200)"
                   className="px-3 py-2 rounded-xl border border-slate-200 text-sm"
                 />
                 <input
@@ -1237,11 +1278,46 @@ export function AdminDashboardClient({
                   className="px-3 py-2 rounded-xl border border-slate-200 text-sm"
                 />
               </div>
+
+              {/* Focal point control for 4:5 -> 1:1 mobile crop */}
+              <div className="sm:col-span-2 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-rg-border bg-rg-blush/40 px-3 py-2">
+                <span className="text-xs font-bold text-rg-rosewood">
+                  Mobile Focal Point (if using 4:5 banner):{' '}
+                  <span className="font-mono text-rg-accent">{bannerFocalPoint}</span>
+                </span>
+                <div className="flex items-center gap-1.5">
+                  {[
+                    { label: 'Top', val: '50% 20%' },
+                    { label: 'Centre', val: '50% 45%' },
+                    { label: 'Bottom', val: '50% 80%' },
+                  ].map((preset) => (
+                    <button
+                      key={preset.label}
+                      type="button"
+                      onClick={() => setBannerFocalPoint(preset.val)}
+                      className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition-colors ${
+                        bannerFocalPoint === preset.val
+                          ? 'bg-rg-primary text-white'
+                          : 'bg-white border border-rg-border text-rg-rosewood hover:border-rg-accent'
+                      }`}
+                    >
+                      {preset.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
               <div className="sm:col-span-2 space-y-3">
                 {bannerLowResWarn && (
                   <div className="flex items-start gap-2 rounded-xl bg-amber-50 border border-amber-200 p-2.5 text-xs font-semibold text-amber-800">
                     <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
                     <span>{bannerLowResWarn}</span>
+                  </div>
+                )}
+                {bannerSquareWarn && (
+                  <div className="flex items-start gap-2 rounded-xl bg-amber-50 border border-amber-200 p-2.5 text-xs font-semibold text-amber-800">
+                    <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+                    <span>{bannerSquareWarn}</span>
                   </div>
                 )}
                 {bannerDesktopWarn && (
@@ -1251,20 +1327,32 @@ export function AdminDashboardClient({
                   </div>
                 )}
 
-                {(bannerImage || bannerDesktopImage) && (
+                {(bannerImage || bannerSquareImage || bannerDesktopImage) && (
                   <div className="rounded-2xl border border-rg-border bg-rg-blush/50 p-3 grid grid-cols-1 sm:grid-cols-12 gap-4 items-center">
-                    {bannerImage && (
+                    {(bannerSquareImage || bannerImage) && (
                       <div className="sm:col-span-4 space-y-1">
                         <p className="text-[11px] font-bold text-rg-rosewood">
-                          Mobile Preview (4:5 edge-to-edge)
+                          Mobile 1:1 Preview {bannerSquareImage ? '(Square 1200×1200)' : '(Tap to set focal point)'}
                         </p>
-                        <div className="relative w-full max-w-[180px] aspect-[4/5] overflow-hidden bg-slate-900/5">
+                        <div
+                          onClick={(e) => {
+                            if (bannerSquareImage) return;
+                            const rect = e.currentTarget.getBoundingClientRect();
+                            const x = Math.round(((e.clientX - rect.left) / rect.width) * 100);
+                            const y = Math.round(((e.clientY - rect.top) / rect.height) * 100);
+                            setBannerFocalPoint(`${Math.max(0, Math.min(100, x))}% ${Math.max(0, Math.min(100, y))}%`);
+                          }}
+                          className={`relative w-full max-w-[180px] aspect-square overflow-hidden bg-slate-900/5 ${
+                            !bannerSquareImage ? 'cursor-crosshair' : ''
+                          }`}
+                        >
                           <Image
-                            src={bannerImage}
-                            alt="Mobile 4:5 preview"
+                            src={bannerSquareImage || bannerImage}
+                            alt="Mobile 1:1 preview"
                             fill
                             sizes="180px"
-                            className="object-cover object-center"
+                            style={{ objectPosition: bannerFocalPoint }}
+                            className="object-cover"
                           />
                         </div>
                       </div>
@@ -1297,6 +1385,39 @@ export function AdminDashboardClient({
 
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div className="flex flex-wrap items-center gap-4">
+                    <label className="cursor-pointer inline-flex items-center gap-1.5 text-xs font-bold text-emerald-700">
+                      <input
+                        type="file"
+                        accept="image/*"
+                        className="sr-only"
+                        disabled={uploadingSquareBannerImg}
+                        onChange={async (e) => {
+                          const f = e.target.files?.[0];
+                          e.target.value = '';
+                          if (!f) return;
+                          setUploadingSquareBannerImg(true);
+                          try {
+                            setBannerSquareImage(await uploadSquareHeroBannerImage(f));
+                          } catch (err) {
+                            setBannerMsg({
+                              type: 'err',
+                              text: err instanceof Error ? err.message : 'Upload failed.',
+                            });
+                          } finally {
+                            setUploadingSquareBannerImg(false);
+                          }
+                        }}
+                      />
+                      {uploadingSquareBannerImg ? (
+                        <>
+                          <Loader2 className="w-4 h-4 animate-spin" />
+                          <span>Uploading 1:1 (1200×1200)...</span>
+                        </>
+                      ) : (
+                        <span>+ Mobile banner (square 1:1, 1200 × 1200)</span>
+                      )}
+                    </label>
+
                     <label className="cursor-pointer inline-flex items-center gap-1.5 text-xs font-bold text-rg-accent">
                       <input
                         type="file"
@@ -1326,7 +1447,7 @@ export function AdminDashboardClient({
                           <span>Uploading mobile 4:5...</span>
                         </>
                       ) : (
-                        <span>+ Mobile banner (4:5, 1296 × 1620)</span>
+                        <span>+ Mobile fallback (4:5, 1296 × 1620)</span>
                       )}
                     </label>
 
@@ -1366,7 +1487,12 @@ export function AdminDashboardClient({
 
                   <button
                     type="submit"
-                    disabled={banners.length >= 6 || uploadingBannerImg || uploadingDesktopBannerImg}
+                    disabled={
+                      banners.length >= 6 ||
+                      uploadingBannerImg ||
+                      uploadingSquareBannerImg ||
+                      uploadingDesktopBannerImg
+                    }
                     className="px-4 py-2 rounded-xl bg-rg-primary hover:bg-rg-primary-hover disabled:opacity-50 text-white text-xs font-bold"
                   >
                     Save Banner
@@ -1807,7 +1933,7 @@ export function AdminDashboardClient({
                   Settings &rsaquo; Categories (Shop by Category Images)
                 </h2>
                 <p className="text-xs text-rg-muted-on-white mt-0.5">
-                  Each category uses a clean default illustration unless you upload a custom image. Remember to click Save All Settings below after updating.
+                  Each category uses a clean default illustration unless you upload a custom image. Use a square image, at least 240 x 240px, with the product centred. Remember to click Save All Settings below after updating.
                 </p>
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">

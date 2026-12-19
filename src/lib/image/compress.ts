@@ -357,3 +357,133 @@ export async function generateAutoDesktopBannerFromMobile(
   const res = await processDesktopHeroBannerFile(mobileFile, 1920, 960, 0.92);
   return res.file;
 }
+
+/**
+ * Process a square mobile hero banner upload into 1:1 (up to 1200x1200) WebP
+ * at quality 92 without upscaling or stretching. Reports ratio !== 1:1 and width < 800px.
+ */
+export async function processSquareHeroBannerFile(
+  file: File,
+  targetSize = 1200,
+  quality = 0.92
+): Promise<CompressedImageResult> {
+  if (typeof window === 'undefined' || !file.type.startsWith('image/')) {
+    return {
+      file,
+      originalWidth: 0,
+      originalHeight: 0,
+      isLowResolution: false,
+      isWrongAspectRatio: false,
+    };
+  }
+
+  return new Promise((resolve) => {
+    const img = new Image();
+    const objectUrl = URL.createObjectURL(file);
+
+    img.onload = () => {
+      URL.revokeObjectURL(objectUrl);
+      const { naturalWidth: w, naturalHeight: h } = img;
+      const isLowResolution = w > 0 && w < 800;
+      const srcRatio = h > 0 ? w / h : 0;
+      const isWrongAspectRatio = w > 0 && h > 0 && Math.abs(srcRatio - 1.0) > 0.05;
+
+      if (!w || !h) {
+        resolve({
+          file,
+          originalWidth: 0,
+          originalHeight: 0,
+          isLowResolution: false,
+          isWrongAspectRatio: false,
+        });
+        return;
+      }
+
+      const outSize = Math.min(targetSize, Math.max(400, w));
+      const canvas = document.createElement('canvas');
+      canvas.width = outSize;
+      canvas.height = outSize;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) {
+        resolve({
+          file,
+          originalWidth: w,
+          originalHeight: h,
+          isLowResolution,
+          isWrongAspectRatio,
+        });
+        return;
+      }
+
+      if (!isWrongAspectRatio) {
+        ctx.drawImage(img, 0, 0, outSize, outSize);
+      } else {
+        const coverScale = Math.max(outSize / w, outSize / h) * 1.08;
+        const bgW = Math.round(w * coverScale);
+        const bgH = Math.round(h * coverScale);
+        ctx.save();
+        ctx.filter = 'blur(24px)';
+        ctx.drawImage(
+          img,
+          Math.floor((outSize - bgW) / 2),
+          Math.floor((outSize - bgH) / 2),
+          bgW,
+          bgH
+        );
+        ctx.restore();
+
+        const containScale = Math.min(1, outSize / w, outSize / h);
+        const drawW = Math.max(1, Math.round(w * containScale));
+        const drawH = Math.max(1, Math.round(h * containScale));
+        ctx.drawImage(
+          img,
+          Math.floor((outSize - drawW) / 2),
+          Math.floor((outSize - drawH) / 2),
+          drawW,
+          drawH
+        );
+      }
+
+      canvas.toBlob(
+        (blob) => {
+          if (!blob) {
+            resolve({
+              file,
+              originalWidth: w,
+              originalHeight: h,
+              isLowResolution,
+              isWrongAspectRatio,
+            });
+            return;
+          }
+          const baseName = file.name.replace(/\.[^.]+$/, '') || 'hero-square';
+          resolve({
+            file: new File([blob], `${baseName}-${outSize}x${outSize}.webp`, {
+              type: 'image/webp',
+              lastModified: Date.now(),
+            }),
+            originalWidth: w,
+            originalHeight: h,
+            isLowResolution,
+            isWrongAspectRatio,
+          });
+        },
+        'image/webp',
+        quality
+      );
+    };
+
+    img.onerror = () => {
+      URL.revokeObjectURL(objectUrl);
+      resolve({
+        file,
+        originalWidth: 0,
+        originalHeight: 0,
+        isLowResolution: false,
+        isWrongAspectRatio: false,
+      });
+    };
+
+    img.src = objectUrl;
+  });
+}

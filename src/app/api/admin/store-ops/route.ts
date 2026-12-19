@@ -103,8 +103,13 @@ export async function POST(request: Request) {
           cta_text: String(payload.cta_text ?? 'Shop Now').trim(),
           cta_href: String(payload.cta_href ?? '#new-arrivals').trim(),
           image_url: String(payload.image_url ?? '').trim(),
+          image_mobile_square: String(payload.image_mobile_square ?? '').trim(),
           image_desktop: String(payload.image_desktop ?? '').trim(),
           desktop_auto_generated: Boolean(payload.desktop_auto_generated),
+          object_position:
+            typeof payload.object_position === 'string' && payload.object_position.trim()
+              ? payload.object_position.trim()
+              : '50% 45%',
           bg_gradient:
             typeof payload.bg_gradient === 'string' && payload.bg_gradient.trim()
               ? payload.bg_gradient.trim()

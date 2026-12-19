@@ -181,7 +181,7 @@ export function StorefrontClient({
       {/* 2. Centered Single-Banner 4:5 Hero Slider */}
       <HeroCarousel banners={banners} />
 
-      <main className="flex-1 w-full max-w-7xl mx-auto px-4 sm:px-6 pt-5 sm:pt-8 pb-6 space-y-10 sm:space-y-12">
+      <main className="flex-1 w-full max-w-7xl mx-auto px-4 sm:px-6 pt-2 sm:pt-8 pb-6 space-y-10 sm:space-y-12">
         {initialError ? (
           <div className="rounded-2xl border border-rg-border bg-white p-8 text-center">
             <AlertCircle className="w-10 h-10 text-rg-badge mx-auto mb-3" />
@@ -221,15 +221,15 @@ export function StorefrontClient({
                   <Link
                     key={tile.href}
                     href={tile.href}
-                    className="group aspect-[1/1.05] sm:aspect-square w-full flex flex-col items-center justify-center gap-2 sm:gap-2.5 rounded-2xl bg-[#FBE6DD] border border-[#F0D5CB] hover:border-[#A24F5A] active:bg-[#F3D5C8] active:border-[#A24F5A] active:ring-1 active:ring-[#A24F5A] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A24F5A] text-rg-rosewood hover:text-rg-accent p-2 sm:p-4 text-center shadow-xs transition-all"
+                    className="group w-full flex flex-col items-center justify-start gap-1.5 sm:gap-2 rounded-2xl bg-[#FBE6DD] border border-[#F0D5CB] hover:border-[#A24F5A] active:bg-[#F3D5C8] active:border-[#A24F5A] active:ring-1 active:ring-[#A24F5A] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A24F5A] text-rg-rosewood hover:text-rg-accent pt-2 px-1.5 pb-2 sm:p-3.5 text-center shadow-xs transition-all"
                   >
                     <CategoryVisual
                       category={tile.category}
                       customImageUrl={settings.category_images?.[tile.category]}
                       variant="circle"
-                      className="w-16 h-16 md:w-[72px] md:h-[72px] lg:w-24 lg:h-24"
+                      className="w-[84px] h-[84px] md:w-24 md:h-24 lg:w-28 lg:h-28"
                     />
-                    <span className="text-[13px] sm:text-sm font-semibold leading-tight line-clamp-2 min-h-[2.25rem] sm:min-h-[2.5rem] flex items-center justify-center px-0.5">
+                    <span className="text-[13px] sm:text-sm font-semibold leading-tight line-clamp-2 min-h-[2.1rem] sm:min-h-[2.4rem] flex items-center justify-center px-0.5">
                       {tile.category}
                     </span>
                   </Link>

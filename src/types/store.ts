@@ -8,8 +8,10 @@ export interface HeroBanner {
   cta_text: string;
   cta_href: string;
   image_url: string;
+  image_mobile_square?: string;
   image_desktop?: string;
   desktop_auto_generated?: boolean;
+  object_position?: string;
   bg_gradient: string;
   sort_order: number;
   is_active: boolean;

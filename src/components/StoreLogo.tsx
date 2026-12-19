@@ -25,22 +25,24 @@ export function StoreLogo({
 
   const imageBoxClass =
     resolvedSize === 'footer'
-      ? 'w-24 h-24'
+      ? 'w-24 h-24 aspect-square'
       : resolvedSize === 'login'
-        ? 'w-20 h-20 sm:w-24 sm:h-24'
+        ? 'w-20 h-20 sm:w-24 sm:h-24 aspect-square'
         : resolvedSize === 'compact'
-          ? 'w-11 h-11'
-          : 'w-12 h-12 sm:w-14 sm:h-14 md:w-16 md:h-16';
+          ? 'w-11 h-11 aspect-square'
+          : 'w-[52px] h-[52px] md:w-16 md:h-16 aspect-square';
 
   const imgSrc =
     resolvedSize === 'footer' || resolvedSize === 'login'
-      ? SITE_CONFIG.logo.main
+      ? SITE_CONFIG.logo.icon512
       : SITE_CONFIG.logo.icon192;
 
   const imgSizes =
     resolvedSize === 'footer' || resolvedSize === 'login'
-      ? '96px'
-      : '(max-width: 640px) 48px, (max-width: 768px) 56px, 64px';
+      ? '192px'
+      : resolvedSize === 'compact'
+        ? '88px'
+        : '(max-width: 767px) 104px, 128px';
 
   const content = (
     <>
