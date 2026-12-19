@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import Image from 'next/image';
 import Link from 'next/link';
 import {
@@ -17,17 +17,15 @@ import {
 } from 'lucide-react';
 import { StoreHeader } from '@/components/StoreHeader';
 import { TrustFooter } from '@/components/TrustFooter';
-import { WhatsAppIcon } from '@/components/StoreLogo';
-import { WhatsAppFallbackNote } from '@/components/WhatsAppFallbackNote';
 import { useCart } from '@/context/CartContext';
-import { useWhatsAppLink } from '@/hooks/useWhatsAppLink';
+import { useStoreSettings } from '@/context/StoreSettingsContext';
 import { formatINR } from '@/lib/format';
-import { calculateOrderTotals, DEFAULT_STORE_SETTINGS } from '@/lib/pricing';
+import { calculateDualPricing, calculateOrderTotals } from '@/lib/pricing';
 import { getProductCanonicalPath } from '@/lib/validation/product';
-import { buildCartWhatsAppMessage } from '@/lib/whatsapp';
 import type { Coupon, PaymentMethod } from '@/types/store';
 
 export default function CartPage() {
+  const settings = useStoreSettings();
   const {
     items,
     savedItems,
@@ -45,7 +43,7 @@ export default function CartPage() {
   const [appliedCoupon, setAppliedCoupon] = useState<Coupon | null>(null);
   const [couponLoading, setCouponLoading] = useState(false);
   const [couponMessage, setCouponMessage] = useState<string | null>(null);
-  const [paymentPreview, setPaymentPreview] = useState<PaymentMethod>('prepaid');
+  const [paymentPreview, setPaymentPreview] = useState<PaymentMethod>('online');
 
   useEffect(() => {
     try {
@@ -56,26 +54,15 @@ export default function CartPage() {
     }
   }, []);
 
-  const buildOrderMessage = useCallback(
-    () => buildCartWhatsAppMessage(items),
-    [items]
-  );
-
-  const {
-    href: orderHref,
-    webFallbackHref,
-    isMobile,
-  } = useWhatsAppLink(buildOrderMessage);
-
   const totals = useMemo(
     () =>
       calculateOrderTotals({
         items,
         coupon: appliedCoupon,
-        settings: DEFAULT_STORE_SETTINGS,
+        settings,
         paymentMethod: paymentPreview,
       }),
-    [items, appliedCoupon, paymentPreview]
+    [items, appliedCoupon, settings, paymentPreview]
   );
 
   const handleApplyCoupon = async (e: React.FormEvent) => {
@@ -161,7 +148,7 @@ export default function CartPage() {
             </div>
             <h2 className="font-heading text-lg font-bold text-rg-rosewood">Your cart is empty</h2>
             <p className="text-sm text-rg-muted-on-white mt-1">
-              Add gadgets to enjoy 25% OFF on prepaid checkout or order instantly on WhatsApp.
+              Add gadgets to enjoy {settings.prepaid_discount_percent}% OFF on online payment or pay with Cash on Delivery.
             </p>
             <Link
               href="/shop"
@@ -200,7 +187,13 @@ export default function CartPage() {
                       {product.name}
                     </Link>
                     <p className="text-xs text-rg-muted-on-white mt-0.5">
-                      {formatINR(product.price)} each
+                      COD: {formatINR(product.price)} each
+                      {(() => {
+                        const dual = calculateDualPricing(product.price, settings, product.category);
+                        return dual.isEligible
+                          ? ` · Prepaid: ${formatINR(dual.prepaidPrice)} (${dual.discountPercent}% OFF)`
+                          : '';
+                      })()}
                     </p>
 
                     <div className="flex items-center justify-between flex-wrap gap-2 mt-3">
@@ -300,29 +293,29 @@ export default function CartPage() {
                 )}
               </form>
 
-              {/* Toggle Preview: Prepaid (25% off) vs COD */}
+              {/* Toggle Preview: Online Prepaid vs COD */}
               <div className="grid grid-cols-2 gap-2 rounded-xl bg-rg-blush p-1 border border-rg-border text-xs font-bold">
                 <button
                   type="button"
-                  onClick={() => setPaymentPreview('prepaid')}
+                  onClick={() => setPaymentPreview('online')}
                   className={`py-2 rounded-lg transition-colors ${
-                    paymentPreview === 'prepaid'
+                    paymentPreview === 'online'
                       ? 'bg-rg-primary text-white'
                       : 'text-rg-muted-on-white'
                   }`}
                 >
-                  Prepaid (25% OFF)
+                  Pay Online ({settings.prepaid_discount_percent}% OFF)
                 </button>
                 <button
                   type="button"
-                  onClick={() => setPaymentPreview('whatsapp_cod')}
+                  onClick={() => setPaymentPreview('cod')}
                   className={`py-2 rounded-lg transition-colors ${
-                    paymentPreview === 'whatsapp_cod'
+                    paymentPreview === 'cod'
                       ? 'bg-rg-primary text-white'
                       : 'text-rg-muted-on-white'
                   }`}
                 >
-                  WhatsApp / COD
+                  Cash on Delivery
                 </button>
               </div>
 
@@ -339,12 +332,12 @@ export default function CartPage() {
                 )}
                 {totals.prepaidDiscount > 0 && (
                   <div className="flex justify-between text-emerald-700 font-bold">
-                    <span>Prepaid Discount (25%)</span>
+                    <span>Prepaid Discount ({settings.prepaid_discount_percent}%)</span>
                     <span>-{formatINR(totals.prepaidDiscount)}</span>
                   </div>
                 )}
                 <div className="flex justify-between text-rg-muted-on-white">
-                  <span>Shipping</span>
+                  <span>Delivery</span>
                   <span>
                     {totals.shippingCharge === 0 ? (
                       <span className="text-emerald-700 font-bold">FREE</span>
@@ -358,7 +351,7 @@ export default function CartPage() {
               {totals.totalSavings > 0 && (
                 <div className="flex items-center gap-2 rounded-xl bg-emerald-50 border border-emerald-200 px-3 py-2 text-xs font-bold text-emerald-800">
                   <BadgePercent className="w-4 h-4 shrink-0" />
-                  <span>You save {formatINR(totals.totalSavings)} on this order!</span>
+                  <span>You save {formatINR(totals.totalSavings)} when paying online!</span>
                 </div>
               )}
 
@@ -371,23 +364,15 @@ export default function CartPage() {
 
               <Link
                 href="/checkout"
-                className="flex items-center justify-center gap-2 w-full py-3.5 px-5 rounded-xl bg-rg-primary hover:bg-rg-primary-hover text-white font-bold text-sm sm:text-base shadow-sm transition-colors"
+                className="flex items-center justify-center gap-2 w-full min-h-[44px] py-3.5 px-5 rounded-xl bg-rg-primary hover:bg-rg-primary-hover text-white font-bold text-sm sm:text-base shadow-sm transition-colors"
               >
                 <CreditCard className="w-5 h-5" />
-                <span>Proceed to Checkout (Prepaid 25% OFF)</span>
+                <span>Proceed to Checkout</span>
               </Link>
 
-              <a
-                href={orderHref}
-                target={isMobile ? undefined : '_blank'}
-                rel={isMobile ? undefined : 'noopener noreferrer'}
-                className="flex items-center justify-center gap-2 w-full py-3.5 px-5 rounded-xl bg-rg-wa hover:bg-rg-wa-hover text-white font-bold text-sm sm:text-base shadow-sm transition-colors"
-              >
-                <WhatsAppIcon className="w-5 h-5" />
-                <span>Order on WhatsApp / COD</span>
-              </a>
-
-              <WhatsAppFallbackNote webFallbackHref={webFallbackHref} />
+              <p className="text-[11px] text-center text-rg-muted-on-white">
+                Choose Pay Online ({settings.prepaid_discount_percent}% OFF) or Cash on Delivery at checkout.
+              </p>
             </aside>
           </div>
         )}

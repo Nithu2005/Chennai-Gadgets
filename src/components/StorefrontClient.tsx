@@ -28,6 +28,7 @@ import { WhatsAppIcon } from '@/components/StoreLogo';
 import { useWhatsAppLink } from '@/hooks/useWhatsAppLink';
 import { calculateDiscountPercent, formatINR, formatPhonePairs } from '@/lib/format';
 import { getNewArrivalsList } from '@/lib/new-arrivals';
+import { calculateDualPricing } from '@/lib/pricing';
 import { SITE_CONFIG } from '@/lib/siteConfig';
 import { getProductCanonicalPath } from '@/lib/validation/product';
 import { GENERAL_WHATSAPP_MESSAGE } from '@/lib/whatsapp';
@@ -281,6 +282,7 @@ export function StorefrontClient({
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
                   {specialOffers.slice(0, 3).map((deal) => {
                     const pct = calculateDiscountPercent(deal.price, deal.mrp) ?? 25;
+                    const dual = calculateDualPricing(deal.price, settings, deal.category);
                     return (
                       <Link
                         key={deal.id}
@@ -312,14 +314,16 @@ export function StorefrontClient({
                               {deal.name}
                             </p>
                           </div>
-                          <div className="flex items-baseline gap-2 mt-1">
-                            <span className="text-base font-extrabold text-rg-accent">
-                              {formatINR(deal.price)}
-                            </span>
-                            {deal.mrp && deal.mrp > deal.price && (
-                              <span className="text-xs text-rg-muted line-through">
-                                {formatINR(deal.mrp)}
-                              </span>
+                          <div className="mt-1 space-y-0.5">
+                            <div className="flex items-baseline justify-between gap-2 text-[11px] text-rg-muted-on-white">
+                              <span>COD</span>
+                              <span className="font-bold text-rg-rosewood">{formatINR(dual.codPrice)}</span>
+                            </div>
+                            {dual.isEligible && (
+                              <div className="flex items-baseline justify-between gap-2 text-xs">
+                                <span className="text-emerald-700 font-bold">Prepaid ({dual.discountPercent}% OFF)</span>
+                                <span className="font-extrabold text-emerald-700">{formatINR(dual.prepaidPrice)}</span>
+                              </div>
                             )}
                           </div>
                         </div>
@@ -332,9 +336,9 @@ export function StorefrontClient({
           </>
         )}
 
-        {/* Order on WhatsApp Banner (directly below Special Offers) */}
+        {/* General WhatsApp Enquiry Banner (directly below Special Offers) */}
         <section
-          aria-label="Order on WhatsApp"
+          aria-label="WhatsApp Enquiry"
           className="rounded-2xl rg-hero-gradient border border-rg-border px-5 py-6 sm:px-8 sm:py-7 flex flex-col sm:flex-row items-center justify-between gap-4 sm:gap-6 shadow-xs text-center sm:text-left"
         >
           <div className="flex flex-col sm:flex-row items-center gap-3 sm:gap-4">
@@ -343,7 +347,7 @@ export function StorefrontClient({
             </div>
             <div className="space-y-1.5 sm:space-y-1 flex flex-col items-center sm:items-start">
               <p className="text-sm sm:text-base font-bold text-rg-rosewood leading-snug">
-                Need help? Order directly on WhatsApp
+                Need help picking a gadget? Chat with us on WhatsApp
               </p>
               <a
                 href={SITE_CONFIG.phoneTelHref}

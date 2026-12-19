@@ -70,6 +70,8 @@ export interface StoreSettings {
   prepaid_max_discount: number | null;
   shipping_charge: number;
   free_shipping_limit: number;
+  cod_enabled: boolean;
+  cod_max_order_value: number | null;
   whatsapp_number: string;
   shop_address: string;
   support_email: string;
@@ -96,14 +98,29 @@ export interface CustomerRecord {
   created_at: string;
 }
 
-export type OrderStatus = 'Placed' | 'Packed' | 'Shipped' | 'Delivered' | 'Cancelled';
-export type PaymentMethod = 'prepaid' | 'whatsapp_cod';
-export type PaymentStatus = 'pending' | 'paid' | 'failed' | 'cod';
+export type OrderStatus =
+  | 'placed'
+  | 'confirmed'
+  | 'packed'
+  | 'shipped'
+  | 'delivered'
+  | 'cancelled';
+
+export type PaymentMethod = 'online' | 'cod';
+
+export type PaymentStatus =
+  | 'pending'
+  | 'paid'
+  | 'failed'
+  | 'refunded'
+  | 'cod_pending'
+  | 'cod_collected';
 
 export interface OrderItemSnapshot {
   product_id: string;
   name: string;
   price: number;
+  prepaid_price?: number;
   quantity: number;
   image_url: string;
   category: string;
@@ -118,6 +135,8 @@ export interface OrderRecord {
   customer_phone: string;
   customer_email: string;
   shipping_address: string;
+  house_street?: string;
+  area_landmark?: string;
   pincode: string;
   city: string;
   state: string;
@@ -126,13 +145,19 @@ export interface OrderRecord {
   coupon_code: string;
   coupon_discount: number;
   prepaid_discount: number;
+  discount_amount: number;
   shipping_charge: number;
+  delivery_charge: number;
   total_amount: number;
-  payment_method: PaymentMethod;
-  payment_status: PaymentStatus;
-  order_status: OrderStatus;
+  total: number;
+  payment_method: PaymentMethod | 'prepaid' | 'whatsapp_cod';
+  payment_status: PaymentStatus | 'cod';
+  order_status: OrderStatus | 'Placed' | 'Packed' | 'Shipped' | 'Delivered' | 'Cancelled';
   razorpay_order_id: string;
   razorpay_payment_id: string;
+  tracking_number?: string | null;
+  estimated_delivery_date?: string | null;
+  stock_deducted?: boolean;
   marketing_consent: boolean;
   created_at: string;
 }

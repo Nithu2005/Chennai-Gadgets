@@ -3,6 +3,7 @@ import { Playfair_Display, Poppins } from 'next/font/google';
 import './globals.css';
 import { CartProvider } from '@/context/CartContext';
 import { StoreCustomerProvider } from '@/context/StoreCustomerContext';
+import { StoreSettingsProvider } from '@/context/StoreSettingsContext';
 import { CartDrawer } from '@/components/CartDrawer';
 import { FloatingWhatsAppButton } from '@/components/FloatingWhatsAppButton';
 import { OffersPopup } from '@/components/OffersPopup';
@@ -34,7 +35,7 @@ export const metadata: Metadata = {
     template: `%s | ${SITE_CONFIG.name}`,
   },
   description:
-    'Shop Men & Women Watches, Smart Watches, Wireless Earbuds, Headphones, Accessories, and Home Gadgets at best prices. Extra 25% OFF on prepaid orders or order on WhatsApp.',
+    'Shop Men & Women Watches, Smart Watches, Wireless Earbuds, Headphones, Accessories, and Home Gadgets at best prices. Extra 25% OFF on online prepaid orders or Cash on Delivery across India.',
   keywords: [
     'Chennai Gadgets',
     'Mens Watches',
@@ -60,7 +61,7 @@ export const metadata: Metadata = {
   openGraph: {
     title: `${SITE_CONFIG.name} | ${SITE_CONFIG.tagline}`,
     description:
-      'Smart Living Starts Here. Extra 25% OFF on prepaid orders or order instantly on WhatsApp.',
+      'Smart Living Starts Here. Extra 25% OFF on online prepaid orders or Cash on Delivery across India.',
     type: 'website',
     locale: 'en_IN',
     siteName: SITE_CONFIG.name,
@@ -78,7 +79,7 @@ export const metadata: Metadata = {
     card: 'summary_large_image',
     title: `${SITE_CONFIG.name} | ${SITE_CONFIG.tagline}`,
     description:
-      'Shop Watches, Smart Watches, Earbuds, Headphones & Gadgets with instant WhatsApp ordering.',
+      'Shop Watches, Smart Watches, Earbuds, Headphones & Gadgets with fast online & COD checkout.',
     images: [SITE_CONFIG.logo.ogImage],
   },
 };
@@ -117,14 +118,16 @@ export default function RootLayout({
           type="application/ld+json"
           dangerouslySetInnerHTML={{ __html: JSON.stringify(localBusinessJsonLd) }}
         />
-        <StoreCustomerProvider>
-          <CartProvider>
-            {children}
-            <CartDrawer />
-            <FloatingWhatsAppButton />
-            <OffersPopup />
-          </CartProvider>
-        </StoreCustomerProvider>
+        <StoreSettingsProvider>
+          <StoreCustomerProvider>
+            <CartProvider>
+              {children}
+              <CartDrawer />
+              <FloatingWhatsAppButton />
+              <OffersPopup />
+            </CartProvider>
+          </StoreCustomerProvider>
+        </StoreSettingsProvider>
       </body>
     </html>
   );

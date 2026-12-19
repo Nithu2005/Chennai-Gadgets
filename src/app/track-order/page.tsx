@@ -1,11 +1,16 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
-import { AlertCircle, CheckCircle2, Loader2, Package, Search } from 'lucide-react';
+import { AlertCircle, CheckCircle2, Loader2, Package, Search, Truck } from 'lucide-react';
 import { StoreHeader } from '@/components/StoreHeader';
 import { TrustFooter } from '@/components/TrustFooter';
 import { formatINR } from '@/lib/format';
+import {
+  isOnlinePaymentMethod,
+  normalizeOrderStatus,
+  ORDER_STATUS_LABELS,
+} from '@/lib/pricing';
 import type { OrderItemSnapshot, OrderStatus } from '@/types/store';
 
 interface TrackedOrder {
@@ -15,15 +20,27 @@ interface TrackedOrder {
   state: string;
   pincode: string;
   items: OrderItemSnapshot[];
-  total_amount: number;
+  subtotal: number;
+  discount_amount?: number;
   prepaid_discount: number;
+  delivery_charge?: number;
+  shipping_charge?: number;
+  total_amount: number;
   payment_method: string;
   payment_status: string;
-  order_status: OrderStatus;
+  order_status: string;
+  tracking_number?: string | null;
+  estimated_delivery_date?: string | null;
   created_at: string;
 }
 
-const STEPS: OrderStatus[] = ['Placed', 'Packed', 'Shipped', 'Delivered'];
+const STEPS: Exclude<OrderStatus, 'cancelled'>[] = [
+  'placed',
+  'confirmed',
+  'packed',
+  'shipped',
+  'delivered',
+];
 
 export default function TrackOrderPage() {
   const [orderNumber, setOrderNumber] = useState('');
@@ -31,6 +48,16 @@ export default function TrackOrderPage() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [order, setOrder] = useState<TrackedOrder | null>(null);
+
+  useEffect(() => {
+    try {
+      const params = new URLSearchParams(window.location.search);
+      const qOrder = params.get('order');
+      if (qOrder) setOrderNumber(qOrder.toUpperCase());
+    } catch {
+      // Ignore
+    }
+  }, []);
 
   const handleTrack = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -56,7 +83,9 @@ export default function TrackOrderPage() {
     }
   };
 
-  const currentStepIdx = order ? STEPS.indexOf(order.order_status) : -1;
+  const normalizedStatus = order ? normalizeOrderStatus(order.order_status) : 'placed';
+  const currentStepIdx =
+    order && normalizedStatus !== 'cancelled' ? STEPS.indexOf(normalizedStatus) : -1;
 
   return (
     <div className="min-h-screen flex flex-col bg-rg-blush text-rg-rosewood">
@@ -79,7 +108,7 @@ export default function TrackOrderPage() {
             </h1>
           </div>
           <p className="text-xs sm:text-sm text-rg-muted-on-white">
-            Enter your Order ID (e.g. CG-20261215-1234) and the 10-digit phone number used at checkout.
+            Enter your Order ID (e.g. CG-10001) and the 10-digit mobile number used at checkout.
           </p>
 
           <form onSubmit={handleTrack} className="grid grid-cols-1 sm:grid-cols-3 gap-3">
@@ -88,7 +117,7 @@ export default function TrackOrderPage() {
               required
               value={orderNumber}
               onChange={(e) => setOrderNumber(e.target.value.toUpperCase())}
-              placeholder="Order ID (CG-...)"
+              placeholder="Order ID (CG-10001)"
               className="px-3.5 py-2.5 rounded-xl border border-rg-border bg-rg-blush/50 text-sm text-rg-rosewood uppercase"
             />
             <input
@@ -105,7 +134,7 @@ export default function TrackOrderPage() {
             <button
               type="submit"
               disabled={loading}
-              className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-rg-primary hover:bg-rg-primary-hover text-white text-sm font-bold"
+              className="min-h-[44px] inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-rg-primary hover:bg-rg-primary-hover text-white text-sm font-bold"
             >
               {loading ? (
                 <Loader2 className="w-4 h-4 animate-spin" />
@@ -141,12 +170,28 @@ export default function TrackOrderPage() {
               </div>
             </div>
 
-            {order.order_status === 'Cancelled' ? (
+            {(order.estimated_delivery_date || order.tracking_number) && (
+              <div className="flex flex-wrap gap-3 rounded-xl bg-rg-blush/60 border border-rg-border px-4 py-3 text-xs">
+                {order.estimated_delivery_date && (
+                  <span className="inline-flex items-center gap-1.5 font-semibold text-emerald-700">
+                    <Truck className="w-4 h-4" />
+                    Estimated Delivery: {order.estimated_delivery_date}
+                  </span>
+                )}
+                {order.tracking_number && (
+                  <span className="font-mono font-bold text-rg-rosewood">
+                    Tracking #: {order.tracking_number}
+                  </span>
+                )}
+              </div>
+            )}
+
+            {normalizedStatus === 'cancelled' ? (
               <p className="rounded-xl bg-red-50 text-red-700 p-3 text-sm font-bold text-center">
                 This order has been cancelled.
               </p>
             ) : (
-              <div className="grid grid-cols-4 gap-2 text-center">
+              <div className="grid grid-cols-5 gap-1.5 sm:gap-2 text-center">
                 {STEPS.map((step, idx) => {
                   const done = idx <= currentStepIdx;
                   return (
@@ -161,11 +206,11 @@ export default function TrackOrderPage() {
                         <CheckCircle2 className="w-4 h-4" />
                       </div>
                       <p
-                        className={`text-xs font-bold ${
+                        className={`text-[11px] sm:text-xs font-bold ${
                           done ? 'text-rg-rosewood' : 'text-rg-muted-on-white'
                         }`}
                       >
-                        {step}
+                        {ORDER_STATUS_LABELS[step]}
                       </p>
                     </div>
                   );
@@ -185,7 +230,11 @@ export default function TrackOrderPage() {
                 </div>
               ))}
               <div className="flex justify-between font-extrabold text-rg-accent pt-2 border-t border-rg-border">
-                <span>Total ({order.payment_status.toUpperCase()})</span>
+                <span>
+                  {isOnlinePaymentMethod(order.payment_method)
+                    ? `Online (${order.payment_status.toUpperCase()})`
+                    : `COD (${order.payment_status.replace('_', ' ').toUpperCase()})`}
+                </span>
                 <span>{formatINR(order.total_amount)}</span>
               </div>
             </div>

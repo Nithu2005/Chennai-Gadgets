@@ -16,7 +16,7 @@ export async function POST(request: Request) {
 
   if (!orderNumber || !/^[6-9][0-9]{9}$/.test(phone)) {
     return NextResponse.json(
-      { error: 'Enter a valid Order ID and 10-digit mobile number.' },
+      { error: 'Enter a valid Order ID (e.g. CG-10001) and 10-digit mobile number.' },
       { status: 400 }
     );
   }
@@ -32,7 +32,7 @@ export async function POST(request: Request) {
   const { data, error } = await service
     .from('orders')
     .select(
-      'order_number, customer_name, city, state, pincode, items, subtotal, coupon_discount, prepaid_discount, shipping_charge, total_amount, payment_method, payment_status, order_status, created_at'
+      'order_number, customer_name, city, state, pincode, items, subtotal, coupon_discount, prepaid_discount, discount_amount, shipping_charge, delivery_charge, total_amount, total, payment_method, payment_status, order_status, tracking_number, estimated_delivery_date, created_at'
     )
     .eq('order_number', orderNumber)
     .eq('customer_phone', phone)

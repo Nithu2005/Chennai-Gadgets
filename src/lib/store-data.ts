@@ -122,6 +122,16 @@ export async function fetchStoreSettings(): Promise<StoreSettings> {
         typeof data.free_shipping_limit === 'number'
           ? data.free_shipping_limit
           : DEFAULT_STORE_SETTINGS.free_shipping_limit,
+      cod_enabled:
+        typeof data.cod_enabled === 'boolean'
+          ? data.cod_enabled
+          : DEFAULT_STORE_SETTINGS.cod_enabled,
+      cod_max_order_value:
+        typeof data.cod_max_order_value === 'number'
+          ? data.cod_max_order_value
+          : data.cod_max_order_value === null
+            ? null
+            : DEFAULT_STORE_SETTINGS.cod_max_order_value,
       whatsapp_number:
         typeof data.whatsapp_number === 'string' && data.whatsapp_number
           ? data.whatsapp_number

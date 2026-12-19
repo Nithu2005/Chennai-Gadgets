@@ -1,21 +1,18 @@
 'use client';
 
-import { useCallback } from 'react';
 import Image from 'next/image';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { Bookmark, CreditCard, Minus, Plus, ShoppingBag, Trash2, X } from 'lucide-react';
 import { useCart } from '@/context/CartContext';
-import { useWhatsAppLink } from '@/hooks/useWhatsAppLink';
+import { useStoreSettings } from '@/context/StoreSettingsContext';
 import { formatINR } from '@/lib/format';
-import { calculateOrderTotals, DEFAULT_STORE_SETTINGS } from '@/lib/pricing';
+import { calculateDualPricing, calculateOrderTotals } from '@/lib/pricing';
 import { getProductCanonicalPath } from '@/lib/validation/product';
-import { buildCartWhatsAppMessage } from '@/lib/whatsapp';
-import { WhatsAppIcon } from '@/components/StoreLogo';
-import { WhatsAppFallbackNote } from '@/components/WhatsAppFallbackNote';
 
 export function CartDrawer() {
   const pathname = usePathname();
+  const settings = useStoreSettings();
   const {
     items,
     isDrawerOpen,
@@ -27,31 +24,20 @@ export function CartDrawer() {
     clearCart,
   } = useCart();
 
-  const buildOrderMessage = useCallback(
-    () => buildCartWhatsAppMessage(items),
-    [items]
-  );
-
-  const {
-    href: orderHref,
-    webFallbackHref,
-    isMobile,
-  } = useWhatsAppLink(buildOrderMessage);
-
   if (pathname.startsWith('/admin') || !isDrawerOpen) {
     return null;
   }
 
-  const prepaidPreview = calculateOrderTotals({
+  const onlinePreview = calculateOrderTotals({
     items,
-    settings: DEFAULT_STORE_SETTINGS,
-    paymentMethod: 'prepaid',
+    settings,
+    paymentMethod: 'online',
   });
 
   const codPreview = calculateOrderTotals({
     items,
-    settings: DEFAULT_STORE_SETTINGS,
-    paymentMethod: 'whatsapp_cod',
+    settings,
+    paymentMethod: 'cod',
   });
 
   return (
@@ -132,9 +118,21 @@ export function CartDrawer() {
                     >
                       {product.name}
                     </Link>
-                    <p className="text-sm font-bold text-rg-accent mt-1">
-                      {formatINR(product.price)}
-                    </p>
+                    {(() => {
+                      const dual = calculateDualPricing(product.price, settings, product.category);
+                      return (
+                        <div className="mt-1 flex items-baseline gap-2 flex-wrap text-xs">
+                          <span className="font-semibold text-rg-muted-on-white">
+                            COD: {formatINR(dual.codPrice)}
+                          </span>
+                          {dual.isEligible && (
+                            <span className="font-extrabold text-emerald-700">
+                              Prepaid: {formatINR(dual.prepaidPrice)}
+                            </span>
+                          )}
+                        </div>
+                      );
+                    })()}
 
                     <div className="flex items-center justify-between mt-2.5 gap-2">
                       <div className="inline-flex items-center rounded-lg border border-rg-border bg-rg-blush">
@@ -187,45 +185,42 @@ export function CartDrawer() {
 
         {items.length > 0 && (
           <div className="border-t border-rg-border p-5 bg-rg-blush/80 space-y-3">
-            <div className="space-y-1 text-xs">
+            <div className="space-y-1.5 text-xs">
               <div className="flex justify-between text-rg-muted-on-white">
-                <span>Subtotal</span>
-                <span>{formatINR(codPreview.subtotal)}</span>
+                <span>Cash on Delivery Total</span>
+                <span className="font-bold text-rg-rosewood">{formatINR(codPreview.subtotal)}</span>
               </div>
-              {prepaidPreview.prepaidDiscount > 0 && (
+              {onlinePreview.prepaidDiscount > 0 && (
                 <div className="flex justify-between text-emerald-700 font-bold">
-                  <span>Prepaid 25% Discount</span>
-                  <span>-{formatINR(prepaidPreview.prepaidDiscount)}</span>
+                  <span>Prepaid {settings.prepaid_discount_percent}% OFF Savings</span>
+                  <span>-{formatINR(onlinePreview.prepaidDiscount)}</span>
                 </div>
               )}
               <div className="flex justify-between items-center pt-1 text-sm font-extrabold text-rg-rosewood">
-                <span>Prepaid Total</span>
-                <span className="text-lg text-rg-accent">
-                  {formatINR(prepaidPreview.total)}
+                <span>Prepaid Subtotal</span>
+                <span className="text-lg text-emerald-700">
+                  {formatINR(Math.max(0, onlinePreview.subtotal - onlinePreview.prepaidDiscount))}
                 </span>
               </div>
+              <p className="text-[11px] text-rg-muted-on-white">
+                {onlinePreview.deliveryCharge === 0
+                  ? 'Free delivery unlocked!'
+                  : `Delivery ₹${settings.shipping_charge} (Free above ${formatINR(settings.free_shipping_limit)})`}
+              </p>
             </div>
 
             <Link
               href="/checkout"
               onClick={closeDrawer}
-              className="flex items-center justify-center gap-2 w-full py-3 rounded-xl bg-rg-primary hover:bg-rg-primary-hover text-white font-bold text-sm shadow-sm transition-colors"
+              className="flex items-center justify-center gap-2 w-full min-h-[44px] py-3 rounded-xl bg-rg-primary hover:bg-rg-primary-hover text-white font-bold text-sm shadow-sm transition-colors"
             >
               <CreditCard className="w-4 h-4" />
-              <span>Checkout Prepaid (Save {formatINR(prepaidPreview.prepaidDiscount)})</span>
+              <span>
+                {onlinePreview.prepaidDiscount > 0
+                  ? `Proceed to Checkout (Save ${formatINR(onlinePreview.prepaidDiscount)} Online)`
+                  : 'Proceed to Checkout'}
+              </span>
             </Link>
-
-            <a
-              href={orderHref}
-              target={isMobile ? undefined : '_blank'}
-              rel={isMobile ? undefined : 'noopener noreferrer'}
-              className="flex items-center justify-center gap-2 w-full py-3 rounded-xl bg-rg-wa hover:bg-rg-wa-hover text-white font-bold text-sm shadow-sm transition-colors"
-            >
-              <WhatsAppIcon className="w-5 h-5" />
-              <span>Order on WhatsApp ({formatINR(codPreview.subtotal)})</span>
-            </a>
-
-            <WhatsAppFallbackNote webFallbackHref={webFallbackHref} compact />
 
             <div className="flex items-center justify-between gap-2 pt-1">
               <Link

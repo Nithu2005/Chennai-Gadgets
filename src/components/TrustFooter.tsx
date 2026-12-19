@@ -164,7 +164,7 @@ export function TrustFooter({ settings }: TrustFooterProps) {
           <div>
             <p className="text-xs font-bold text-white mb-2">Accepted Payments</p>
             <div className="flex flex-wrap gap-1.5 text-[10px] font-extrabold">
-              {['UPI', 'VISA', 'Mastercard', 'RuPay', 'Razorpay', 'WhatsApp COD'].map(
+              {['UPI', 'VISA', 'Mastercard', 'RuPay', 'Razorpay', 'Cash on Delivery'].map(
                 (badge) => (
                   <span
                     key={badge}

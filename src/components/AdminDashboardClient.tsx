@@ -23,6 +23,7 @@ import {
   Package,
   Pencil,
   Plus,
+  Printer,
   Search,
   Settings,
   ShoppingBag,
@@ -37,6 +38,11 @@ import { CategoryVisual, type DisplayCategory } from '@/components/CategoryIcons
 import { StoreLogo, WhatsAppIcon } from '@/components/StoreLogo';
 import { MAX_PRODUCT_IMAGES } from '@/lib/constants';
 import { calculateDiscountPercent, formatINR } from '@/lib/format';
+import {
+  isOnlinePaymentMethod,
+  normalizeOrderStatus,
+  ORDER_STATUS_LABELS,
+} from '@/lib/pricing';
 import {
   compressImageFile,
   generateAutoDesktopBannerFromMobile,
@@ -175,8 +181,16 @@ export function AdminDashboardClient({
   const [deletingProduct, setDeletingProduct] = useState<Product | null>(null);
   const [deleting, setDeleting] = useState(false);
 
-  // Orders search
+  // Orders filters & detail modal
   const [orderSearch, setOrderSearch] = useState('');
+  const [orderStatusFilter, setOrderStatusFilter] = useState<string>('all');
+  const [orderPaymentMethodFilter, setOrderPaymentMethodFilter] = useState<string>('all');
+  const [orderPaymentStatusFilter, setOrderPaymentStatusFilter] = useState<string>('all');
+  const [orderDateFrom, setOrderDateFrom] = useState<string>('');
+  const [orderDateTo, setOrderDateTo] = useState<string>('');
+  const [selectedOrder, setSelectedOrder] = useState<OrderRecord | null>(null);
+  const [trackingDraft, setTrackingDraft] = useState<string>('');
+  const [savingOrderId, setSavingOrderId] = useState<string | null>(null);
 
   // Customers filters
   const [custSearch, setCustSearch] = useState('');
@@ -227,7 +241,12 @@ export function AdminDashboardClient({
   // Dashboard metrics
   const metrics = useMemo(() => {
     const revenue = orders
-      .filter((o) => o.payment_status === 'paid' || o.payment_status === 'cod')
+      .filter(
+        (o) =>
+          o.payment_status === 'paid' ||
+          o.payment_status === 'cod_collected' ||
+          o.payment_status === 'cod'
+      )
       .reduce((sum, o) => sum + (o.total_amount || 0), 0);
     const lowStock = products.filter((p) => !p.in_stock || p.stock_count <= 5);
     const pendingReviews = reviews.filter((r) => !r.is_approved);
@@ -252,14 +271,51 @@ export function AdminDashboardClient({
 
   const filteredOrders = useMemo(() => {
     const q = orderSearch.trim().toLowerCase();
-    if (!q) return orders;
-    return orders.filter(
-      (o) =>
-        o.order_number.toLowerCase().includes(q) ||
-        o.customer_name.toLowerCase().includes(q) ||
-        o.customer_phone.includes(q)
-    );
-  }, [orders, orderSearch]);
+    return orders.filter((o) => {
+      if (q) {
+        const itemHit =
+          Array.isArray(o.items) &&
+          o.items.some((item) => item.name?.toLowerCase().includes(q));
+        const hit =
+          o.order_number.toLowerCase().includes(q) ||
+          o.customer_name.toLowerCase().includes(q) ||
+          o.customer_phone.includes(q) ||
+          itemHit;
+        if (!hit) return false;
+      }
+      if (
+        orderStatusFilter !== 'all' &&
+        normalizeOrderStatus(o.order_status) !== orderStatusFilter
+      ) {
+        return false;
+      }
+      if (orderPaymentMethodFilter !== 'all') {
+        const normMethod = isOnlinePaymentMethod(o.payment_method) ? 'online' : 'cod';
+        if (normMethod !== orderPaymentMethodFilter) return false;
+      }
+      if (
+        orderPaymentStatusFilter !== 'all' &&
+        o.payment_status !== orderPaymentStatusFilter
+      ) {
+        return false;
+      }
+      if (orderDateFrom) {
+        if (o.created_at.slice(0, 10) < orderDateFrom) return false;
+      }
+      if (orderDateTo) {
+        if (o.created_at.slice(0, 10) > orderDateTo) return false;
+      }
+      return true;
+    });
+  }, [
+    orders,
+    orderSearch,
+    orderStatusFilter,
+    orderPaymentMethodFilter,
+    orderPaymentStatusFilter,
+    orderDateFrom,
+    orderDateTo,
+  ]);
 
   const customerCities = useMemo(() => {
     const set = new Set<string>();
@@ -924,75 +980,465 @@ export function AdminDashboardClient({
           <div className="space-y-4">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <h1 className="font-heading text-xl font-bold text-rg-rosewood">
-                Orders ({orders.length})
+                Orders ({filteredOrders.length} / {orders.length})
               </h1>
+              <div className="flex flex-wrap items-center gap-2">
+                <input
+                  type="search"
+                  value={orderSearch}
+                  onChange={(e) => setOrderSearch(e.target.value)}
+                  placeholder="Order ID, product, name, phone..."
+                  className="sm:w-64 px-3.5 py-2 rounded-xl border border-rg-border bg-white text-sm text-rg-rosewood"
+                />
+                <button
+                  type="button"
+                  onClick={() => {
+                    const headers = [
+                      'Order Number',
+                      'Date',
+                      'Items',
+                      'Customer',
+                      'Phone',
+                      'City',
+                      'Pincode',
+                      'Method',
+                      'Payment Status',
+                      'Order Status',
+                      'Total (INR)',
+                      'Tracking Number',
+                    ];
+                    const rows = filteredOrders.map((o) => [
+                      o.order_number,
+                      o.created_at.slice(0, 10),
+                      (o.items || [])
+                        .map((i) => `${i.name} x ${i.quantity}`)
+                        .join('; '),
+                      o.customer_name,
+                      o.customer_phone,
+                      o.city,
+                      o.pincode,
+                      isOnlinePaymentMethod(o.payment_method) ? 'online' : 'cod',
+                      o.payment_status,
+                      normalizeOrderStatus(o.order_status),
+                      o.total_amount,
+                      o.tracking_number || '',
+                    ]);
+                    const csv = [headers, ...rows]
+                      .map((r) =>
+                        r
+                          .map((c) => `"${String(c ?? '').replace(/"/g, '""')}"`)
+                          .join(',')
+                      )
+                      .join('\n');
+                    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+                    const url = URL.createObjectURL(blob);
+                    const a = document.createElement('a');
+                    a.href = url;
+                    a.download = `chennai-gadgets-orders-${new Date().toISOString().slice(0, 10)}.csv`;
+                    a.click();
+                    URL.revokeObjectURL(url);
+                  }}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-rg-border bg-white hover:bg-rg-tile text-xs font-bold text-rg-rosewood"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  <span>Export CSV</span>
+                </button>
+              </div>
+            </div>
+
+            {/* Order Filters */}
+            <div className="rounded-2xl bg-white border border-rg-border p-3.5 grid grid-cols-2 sm:grid-cols-5 gap-2.5 text-xs">
+              <select
+                value={orderStatusFilter}
+                onChange={(e) => setOrderStatusFilter(e.target.value)}
+                className="px-3 py-2 rounded-xl border border-rg-border bg-rg-blush/40 font-semibold text-rg-rosewood"
+              >
+                <option value="all">All Order Statuses</option>
+                {(['placed', 'confirmed', 'packed', 'shipped', 'delivered', 'cancelled'] as OrderStatus[]).map((s) => (
+                  <option key={s} value={s}>
+                    {ORDER_STATUS_LABELS[s]}
+                  </option>
+                ))}
+              </select>
+
+              <select
+                value={orderPaymentMethodFilter}
+                onChange={(e) => setOrderPaymentMethodFilter(e.target.value)}
+                className="px-3 py-2 rounded-xl border border-rg-border bg-rg-blush/40 font-semibold text-rg-rosewood"
+              >
+                <option value="all">All Methods</option>
+                <option value="online">Online (Razorpay)</option>
+                <option value="cod">Cash on Delivery</option>
+              </select>
+
+              <select
+                value={orderPaymentStatusFilter}
+                onChange={(e) => setOrderPaymentStatusFilter(e.target.value)}
+                className="px-3 py-2 rounded-xl border border-rg-border bg-rg-blush/40 font-semibold text-rg-rosewood"
+              >
+                <option value="all">All Payment Statuses</option>
+                <option value="paid">Paid</option>
+                <option value="cod_pending">COD Pending</option>
+                <option value="cod_collected">COD Collected</option>
+                <option value="pending">Pending</option>
+                <option value="failed">Failed</option>
+                <option value="refunded">Refunded</option>
+              </select>
+
               <input
-                type="search"
-                value={orderSearch}
-                onChange={(e) => setOrderSearch(e.target.value)}
-                placeholder="Search order ID, name, phone..."
-                className="sm:w-72 px-3.5 py-2.5 rounded-xl border border-rg-border bg-white text-sm text-rg-rosewood"
+                type="date"
+                value={orderDateFrom}
+                onChange={(e) => setOrderDateFrom(e.target.value)}
+                aria-label="From date"
+                className="px-3 py-2 rounded-xl border border-rg-border bg-rg-blush/40 text-rg-rosewood"
+              />
+              <input
+                type="date"
+                value={orderDateTo}
+                onChange={(e) => setOrderDateTo(e.target.value)}
+                aria-label="To date"
+                className="px-3 py-2 rounded-xl border border-rg-border bg-rg-blush/40 text-rg-rosewood"
               />
             </div>
 
             {filteredOrders.length === 0 ? (
               <div className="rounded-2xl bg-white border border-rg-border p-8 text-center text-sm text-rg-muted-on-white">
-                No orders recorded yet.
+                No orders match the current filter.
               </div>
             ) : (
               <div className="space-y-3">
-                {filteredOrders.map((ord) => (
-                  <div
-                    key={ord.id}
-                    className="rounded-2xl bg-white border border-rg-border p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
-                  >
-                    <div className="space-y-1">
-                      <div className="flex items-center gap-2 flex-wrap">
-                        <span className="font-mono font-extrabold text-sm text-rg-rosewood">
-                          {ord.order_number}
-                        </span>
-                        <span className="px-2 py-0.5 rounded-full bg-rg-tile text-rg-accent text-[11px] font-bold uppercase">
-                          {ord.payment_method} · {ord.payment_status}
-                        </span>
+                {filteredOrders.map((ord) => {
+                  const normStatus = normalizeOrderStatus(ord.order_status);
+                  const isCodPending =
+                    ord.payment_status === 'cod_pending' || ord.payment_status === 'cod';
+                  const notifyWaText = encodeURIComponent(
+                    `Hi ${ord.customer_name}, your Chennai Gadgets order ${ord.order_number} is now ${ORDER_STATUS_LABELS[normStatus]}${
+                      ord.tracking_number ? ` (Tracking: ${ord.tracking_number})` : ''
+                    }.`
+                  );
+
+                  return (
+                    <div
+                      key={ord.id}
+                      className="rounded-2xl bg-white border border-rg-border p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-3"
+                    >
+                      <div className="space-y-1">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <span className="font-mono font-extrabold text-sm text-rg-rosewood">
+                            {ord.order_number}
+                          </span>
+                          <span
+                            className={`px-2 py-0.5 rounded-full text-[11px] font-bold uppercase ${
+                              ord.payment_status === 'paid' ||
+                              ord.payment_status === 'cod_collected'
+                                ? 'bg-emerald-100 text-emerald-800'
+                                : ord.payment_status === 'failed'
+                                  ? 'bg-red-100 text-red-700'
+                                  : 'bg-amber-100 text-amber-800'
+                            }`}
+                          >
+                            {isOnlinePaymentMethod(ord.payment_method) ? 'online' : 'cod'} ·{' '}
+                            {ord.payment_status.replace('_', ' ')}
+                          </span>
+                          <span className="text-[11px] text-rg-muted-on-white">
+                            {new Date(ord.created_at).toLocaleDateString('en-IN', {
+                              day: '2-digit',
+                              month: 'short',
+                              year: 'numeric',
+                            })}
+                          </span>
+                        </div>
+                        <p className="text-xs font-semibold text-rg-rosewood">
+                          {ord.customer_name} ({ord.customer_phone}) — {ord.city}, {ord.state} - {ord.pincode}
+                        </p>
+                        {Array.isArray(ord.items) && ord.items.length > 0 && (
+                          <div className="flex flex-wrap items-center gap-2 pt-1">
+                            {ord.items.slice(0, 2).map((item, idx) => (
+                              <div
+                                key={`${item.product_id}-${idx}`}
+                                className="inline-flex items-center gap-1.5 rounded-lg bg-rg-blush/60 border border-rg-border/70 px-2 py-1 text-[11px]"
+                              >
+                                {item.image_url && (
+                                  <div className="relative w-6 h-6 rounded bg-white border border-rg-border/50 shrink-0 overflow-hidden">
+                                    <Image
+                                      src={item.image_url}
+                                      alt={item.name}
+                                      fill
+                                      sizes="24px"
+                                      className="object-contain"
+                                    />
+                                  </div>
+                                )}
+                                <span className="font-semibold text-rg-rosewood max-w-[180px] truncate">
+                                  {item.name}
+                                </span>
+                                <span className="font-extrabold text-rg-accent">
+                                  × {item.quantity}
+                                </span>
+                              </div>
+                            ))}
+                            {ord.items.length > 2 && (
+                              <span className="text-[11px] font-bold text-rg-muted-on-white">
+                                +{ord.items.length - 2} more
+                              </span>
+                            )}
+                          </div>
+                        )}
+                        <p className="text-xs text-rg-muted-on-white">
+                          Total: <strong className="text-rg-accent">{formatINR(ord.total_amount)}</strong>
+                          {ord.tracking_number ? ` · Tracking: ${ord.tracking_number}` : ''}
+                        </p>
                       </div>
-                      <p className="text-xs font-semibold text-rg-rosewood">
-                        {ord.customer_name} ({ord.customer_phone}) — {ord.city}, {ord.state} - {ord.pincode}
+
+                      <div className="flex flex-wrap items-center gap-2">
+                        {isCodPending && (
+                          <button
+                            type="button"
+                            disabled={savingOrderId === ord.id}
+                            onClick={async () => {
+                              setSavingOrderId(ord.id);
+                              try {
+                                const data = await callStoreOps('updateOrderStatus', {
+                                  id: ord.id,
+                                  order_status: normStatus,
+                                  payment_status: 'cod_collected',
+                                });
+                                setOrders((prev) =>
+                                  prev.map((o) => (o.id === ord.id ? data.order : o))
+                                );
+                                setBannerMsg({
+                                  type: 'ok',
+                                  text: `${ord.order_number} marked COD Collected.`,
+                                });
+                              } catch (err) {
+                                setBannerMsg({
+                                  type: 'err',
+                                  text: err instanceof Error ? err.message : 'Failed.',
+                                });
+                              } finally {
+                                setSavingOrderId(null);
+                              }
+                            }}
+                            className="px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold"
+                          >
+                            Mark COD Collected
+                          </button>
+                        )}
+
+                        <select
+                          value={normStatus}
+                          disabled={savingOrderId === ord.id}
+                          onChange={async (e) => {
+                            const order_status = e.target.value as OrderStatus;
+                            setSavingOrderId(ord.id);
+                            try {
+                              const data = await callStoreOps('updateOrderStatus', {
+                                id: ord.id,
+                                order_status,
+                              });
+                              setOrders((prev) =>
+                                prev.map((o) => (o.id === ord.id ? data.order : o))
+                              );
+                              setBannerMsg({
+                                type: 'ok',
+                                text: `Order ${ord.order_number} marked ${ORDER_STATUS_LABELS[order_status]}.`,
+                              });
+                            } catch (err) {
+                              setBannerMsg({
+                                type: 'err',
+                                text: err instanceof Error ? err.message : 'Failed.',
+                              });
+                            } finally {
+                              setSavingOrderId(null);
+                            }
+                          }}
+                          className="px-3 py-2 rounded-xl border border-rg-border bg-rg-blush text-xs font-bold text-rg-rosewood"
+                        >
+                          {(['placed', 'confirmed', 'packed', 'shipped', 'delivered', 'cancelled'] as OrderStatus[]).map((s) => (
+                            <option key={s} value={s}>
+                              {ORDER_STATUS_LABELS[s]}
+                            </option>
+                          ))}
+                        </select>
+
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setSelectedOrder(ord);
+                            setTrackingDraft(ord.tracking_number || '');
+                          }}
+                          className="px-3 py-2 rounded-xl border border-rg-border bg-white hover:bg-rg-tile text-xs font-bold text-rg-rosewood"
+                        >
+                          Details / Slip
+                        </button>
+
+                        <a
+                          href={`https://api.whatsapp.com/send?phone=91${ord.customer_phone.replace(/\D/g, '').slice(-10)}&text=${notifyWaText}`}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1 px-3 py-2 rounded-xl bg-rg-wa hover:bg-rg-wa-hover text-white text-xs font-bold"
+                        >
+                          <WhatsAppIcon className="w-3.5 h-3.5" />
+                          <span>Notify</span>
+                        </a>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+
+            {/* Order Detail & Packing Slip Modal */}
+            {selectedOrder && (
+              <div
+                role="dialog"
+                aria-modal="true"
+                className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50"
+              >
+                <div className="w-full max-w-2xl max-h-[90vh] overflow-y-auto rounded-2xl bg-white border border-rg-border p-6 space-y-5 shadow-2xl">
+                  <div className="flex items-start justify-between gap-3 border-b border-rg-border pb-3">
+                    <div>
+                      <p className="text-xs font-bold uppercase text-rg-muted-on-white">
+                        Packing Slip &amp; Order Details
                       </p>
-                      <p className="text-xs text-rg-muted-on-white">
-                        Total: <strong className="text-rg-accent">{formatINR(ord.total_amount)}</strong>
+                      <h2 className="font-mono text-xl font-extrabold text-rg-rosewood">
+                        {selectedOrder.order_number}
+                      </h2>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setSelectedOrder(null)}
+                      className="p-2 rounded-full hover:bg-rg-tile text-rg-muted-on-white"
+                    >
+                      <X className="w-5 h-5" />
+                    </button>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs bg-rg-blush/50 rounded-xl p-4 border border-rg-border">
+                    <div>
+                      <p className="font-bold text-rg-rosewood mb-1">Ship To</p>
+                      <p className="font-semibold">{selectedOrder.customer_name}</p>
+                      <p>{selectedOrder.customer_phone}</p>
+                      {selectedOrder.customer_email && <p>{selectedOrder.customer_email}</p>}
+                      <p className="mt-1">
+                        {selectedOrder.shipping_address}, {selectedOrder.city},{' '}
+                        {selectedOrder.state} - {selectedOrder.pincode}
                       </p>
                     </div>
+                    <div>
+                      <p className="font-bold text-rg-rosewood mb-1">Payment &amp; Status</p>
+                      <p>
+                        Method:{' '}
+                        <strong>
+                          {isOnlinePaymentMethod(selectedOrder.payment_method)
+                            ? 'Online (Razorpay)'
+                            : 'Cash on Delivery'}
+                        </strong>
+                      </p>
+                      <p>
+                        Payment: <strong className="uppercase">{selectedOrder.payment_status}</strong>
+                      </p>
+                      {selectedOrder.razorpay_payment_id && (
+                        <p className="font-mono text-[11px] break-all">
+                          Payment ID: {selectedOrder.razorpay_payment_id}
+                        </p>
+                      )}
+                      {selectedOrder.estimated_delivery_date && (
+                        <p>ETA: {selectedOrder.estimated_delivery_date}</p>
+                      )}
+                    </div>
+                  </div>
 
-                    <select
-                      value={ord.order_status}
-                      onChange={async (e) => {
-                        const order_status = e.target.value as OrderStatus;
+                  <div className="space-y-2 text-xs">
+                    <p className="font-bold text-rg-rosewood">Items ({selectedOrder.items.length})</p>
+                    <div className="border border-rg-border rounded-xl divide-y divide-rg-border">
+                      {selectedOrder.items.map((item, idx) => (
+                        <div key={idx} className="flex items-center justify-between gap-3 px-3.5 py-2.5">
+                          <div className="flex items-center gap-2.5 min-w-0">
+                            {item.image_url && (
+                              <div className="relative w-10 h-10 rounded-lg bg-white border border-rg-border/60 shrink-0 overflow-hidden p-0.5">
+                                <Image
+                                  src={item.image_url}
+                                  alt={item.name}
+                                  fill
+                                  sizes="40px"
+                                  className="object-contain"
+                                />
+                              </div>
+                            )}
+                            <div className="min-w-0">
+                              {item.product_id ? (
+                                <Link
+                                  href={`/product/${item.product_id}`}
+                                  target="_blank"
+                                  className="font-bold text-rg-rosewood hover:text-rg-accent hover:underline block truncate"
+                                >
+                                  {item.name}
+                                </Link>
+                              ) : (
+                                <span className="font-bold text-rg-rosewood block truncate">
+                                  {item.name}
+                                </span>
+                              )}
+                              <span className="text-[11px] text-rg-muted-on-white">
+                                {item.category ? `${item.category} · ` : ''}
+                                {formatINR(item.price)} × <strong>{item.quantity}</strong>
+                              </span>
+                            </div>
+                          </div>
+                          <span className="font-bold shrink-0">{formatINR(item.price * item.quantity)}</span>
+                        </div>
+                      ))}
+                    </div>
+                    <div className="flex justify-between font-extrabold text-sm text-rg-accent pt-1">
+                      <span>Order Total</span>
+                      <span>{formatINR(selectedOrder.total_amount)}</span>
+                    </div>
+                  </div>
+
+                  <div className="flex flex-col sm:flex-row gap-2 pt-2 border-t border-rg-border">
+                    <input
+                      type="text"
+                      value={trackingDraft}
+                      onChange={(e) => setTrackingDraft(e.target.value)}
+                      placeholder="Courier tracking number (AWB / link)"
+                      className="flex-1 px-3 py-2 rounded-xl border border-rg-border text-xs"
+                    />
+                    <button
+                      type="button"
+                      onClick={async () => {
                         try {
                           const data = await callStoreOps('updateOrderStatus', {
-                            id: ord.id,
-                            order_status,
+                            id: selectedOrder.id,
+                            order_status: normalizeOrderStatus(selectedOrder.order_status),
+                            tracking_number: trackingDraft,
                           });
                           setOrders((prev) =>
-                            prev.map((o) => (o.id === ord.id ? data.order : o))
+                            prev.map((o) => (o.id === selectedOrder.id ? data.order : o))
                           );
-                          setBannerMsg({ type: 'ok', text: `Order ${ord.order_number} marked ${order_status}.` });
+                          setSelectedOrder(data.order as OrderRecord);
+                          setBannerMsg({ type: 'ok', text: 'Tracking number saved.' });
                         } catch (err) {
                           setBannerMsg({
                             type: 'err',
-                            text: err instanceof Error ? err.message : 'Failed.',
+                            text: err instanceof Error ? err.message : 'Failed to save tracking.',
                           });
                         }
                       }}
-                      className="px-3 py-2 rounded-xl border border-rg-border bg-rg-blush text-xs font-bold text-rg-rosewood"
+                      className="px-4 py-2 rounded-xl bg-rg-primary hover:bg-rg-primary-hover text-white text-xs font-bold"
                     >
-                      {['Placed', 'Packed', 'Shipped', 'Delivered', 'Cancelled'].map((s) => (
-                        <option key={s} value={s}>
-                          {s}
-                        </option>
-                      ))}
-                    </select>
+                      Save Tracking
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => window.print()}
+                      className="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl border border-rg-border bg-white hover:bg-rg-tile text-xs font-bold text-rg-rosewood"
+                    >
+                      <Printer className="w-3.5 h-3.5" />
+                      <span>Print Slip</span>
+                    </button>
                   </div>
-                ))}
+                </div>
               </div>
             )}
           </div>
@@ -1792,71 +2238,126 @@ export function AdminDashboardClient({
               Store Settings &amp; Policies
             </h1>
 
+            <div className="rounded-2xl bg-white border border-rg-border p-5 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h2 className="font-heading text-base font-bold text-rg-rosewood">
+                    Settings &rsaquo; Payments, Discounts &amp; Delivery Rules
+                  </h2>
+                  <p className="text-xs text-rg-muted-on-white">
+                    Configure Prepaid discount %, delivery fee, Cash on Delivery limits, and serviceable pincodes.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('pincodes')}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-rg-tile text-rg-accent text-xs font-bold"
+                >
+                  <MapPin className="w-3.5 h-3.5" />
+                  <span>Manage COD Pincodes</span>
+                </button>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                <div>
+                  <label className="block text-xs font-bold text-rg-rosewood mb-1">
+                    Prepaid Discount %
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    max={90}
+                    value={settings.prepaid_discount_percent}
+                    onChange={(e) =>
+                      setSettings((s) => ({
+                        ...s,
+                        prepaid_discount_percent: Number(e.target.value),
+                      }))
+                    }
+                    className="w-full px-3 py-2 rounded-xl border border-rg-border text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-rg-rosewood mb-1">
+                    Max Prepaid Discount (₹, optional)
+                  </label>
+                  <input
+                    type="number"
+                    value={settings.prepaid_max_discount ?? ''}
+                    onChange={(e) =>
+                      setSettings((s) => ({
+                        ...s,
+                        prepaid_max_discount: e.target.value ? Number(e.target.value) : null,
+                      }))
+                    }
+                    placeholder="No cap"
+                    className="w-full px-3 py-2 rounded-xl border border-rg-border text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-rg-rosewood mb-1">
+                    Delivery Charge (₹)
+                  </label>
+                  <input
+                    type="number"
+                    value={settings.shipping_charge}
+                    onChange={(e) =>
+                      setSettings((s) => ({ ...s, shipping_charge: Number(e.target.value) }))
+                    }
+                    className="w-full px-3 py-2 rounded-xl border border-rg-border text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-rg-rosewood mb-1">
+                    Free Delivery Above (₹)
+                  </label>
+                  <input
+                    type="number"
+                    value={settings.free_shipping_limit}
+                    onChange={(e) =>
+                      setSettings((s) => ({ ...s, free_shipping_limit: Number(e.target.value) }))
+                    }
+                    className="w-full px-3 py-2 rounded-xl border border-rg-border text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-rg-rosewood mb-1">
+                    Max COD Order Value (₹, optional)
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    value={settings.cod_max_order_value ?? ''}
+                    onChange={(e) =>
+                      setSettings((s) => ({
+                        ...s,
+                        cod_max_order_value: e.target.value ? Number(e.target.value) : null,
+                      }))
+                    }
+                    placeholder="e.g. 5000 (blank = unlimited)"
+                    className="w-full px-3 py-2 rounded-xl border border-rg-border text-sm"
+                  />
+                </div>
+                <div className="flex items-end pb-1">
+                  <label className="flex items-center gap-2 text-xs font-bold text-rg-rosewood cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={settings.cod_enabled ?? true}
+                      onChange={(e) =>
+                        setSettings((s) => ({ ...s, cod_enabled: e.target.checked }))
+                      }
+                      className="rounded border-rg-border accent-rg-accent"
+                    />
+                    <span>Cash on Delivery (COD) Enabled</span>
+                  </label>
+                </div>
+              </div>
+            </div>
+
             <div className="rounded-2xl bg-white border border-rg-border p-5 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
               <div>
                 <label className="block text-xs font-bold text-rg-rosewood mb-1">
-                  Prepaid Discount %
-                </label>
-                <input
-                  type="number"
-                  min={0}
-                  max={90}
-                  value={settings.prepaid_discount_percent}
-                  onChange={(e) =>
-                    setSettings((s) => ({
-                      ...s,
-                      prepaid_discount_percent: Number(e.target.value),
-                    }))
-                  }
-                  className="w-full px-3 py-2 rounded-xl border border-rg-border text-sm"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-bold text-rg-rosewood mb-1">
-                  Max Prepaid Discount (₹, optional)
-                </label>
-                <input
-                  type="number"
-                  value={settings.prepaid_max_discount ?? ''}
-                  onChange={(e) =>
-                    setSettings((s) => ({
-                      ...s,
-                      prepaid_max_discount: e.target.value ? Number(e.target.value) : null,
-                    }))
-                  }
-                  placeholder="No cap"
-                  className="w-full px-3 py-2 rounded-xl border border-rg-border text-sm"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-bold text-rg-rosewood mb-1">
-                  Shipping Charge (₹)
-                </label>
-                <input
-                  type="number"
-                  value={settings.shipping_charge}
-                  onChange={(e) =>
-                    setSettings((s) => ({ ...s, shipping_charge: Number(e.target.value) }))
-                  }
-                  className="w-full px-3 py-2 rounded-xl border border-rg-border text-sm"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-bold text-rg-rosewood mb-1">
-                  Free Shipping Above (₹)
-                </label>
-                <input
-                  type="number"
-                  value={settings.free_shipping_limit}
-                  onChange={(e) =>
-                    setSettings((s) => ({ ...s, free_shipping_limit: Number(e.target.value) }))
-                  }
-                  className="w-full px-3 py-2 rounded-xl border border-rg-border text-sm"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-bold text-rg-rosewood mb-1">
-                  WhatsApp Number
+                  WhatsApp Enquiry Number
                 </label>
                 <input
                   type="text"

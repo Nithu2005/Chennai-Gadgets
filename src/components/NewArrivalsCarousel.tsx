@@ -20,7 +20,7 @@ export function NewArrivalsCarousel({ products }: { products: Product[] }) {
       viewAllHref="/new-arrivals"
       viewAllLabel="View All →"
       showNewBadge
-      showActionButtons={false}
+      showActionButtons={true}
     />
   );
 }

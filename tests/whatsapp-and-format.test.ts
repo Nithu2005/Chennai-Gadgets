@@ -7,8 +7,7 @@ import {
 } from '@/lib/pricing';
 import { verifyRazorpaySignature } from '@/lib/razorpay';
 import {
-  buildCartWhatsAppMessage,
-  buildSingleProductWhatsAppMessage,
+  buildProductEnquiryWhatsAppMessage,
   buildWhatsAppUrl,
   buildWhatsAppWebUrl,
   isMobileUserAgent,
@@ -80,22 +79,22 @@ describe('Indian currency formatting, canonical URLs, and discounts', () => {
 });
 
 describe('25% Prepaid Discount & Razorpay Signature Verification', () => {
-  it('applies 25% prepaid discount on prepaid orders and 0 on WhatsApp/COD', () => {
+  it('applies 25% prepaid discount on online orders and 0 on COD', () => {
     const items = [{ product: { ...SAMPLE_WATCH, price: 1000 }, quantity: 1 }];
-    const prepaid = calculateOrderTotals({
+    const online = calculateOrderTotals({
       items,
       settings: DEFAULT_STORE_SETTINGS,
-      paymentMethod: 'prepaid',
+      paymentMethod: 'online',
     });
-    expect(prepaid.subtotal).toBe(1000);
-    expect(prepaid.prepaidDiscount).toBe(250);
-    expect(prepaid.shippingCharge).toBe(0); // 750 >= 499 free shipping
-    expect(prepaid.total).toBe(750);
+    expect(online.subtotal).toBe(1000);
+    expect(online.prepaidDiscount).toBe(250);
+    expect(online.shippingCharge).toBe(0); // 750 >= 499 free shipping
+    expect(online.total).toBe(750);
 
     const cod = calculateOrderTotals({
       items,
       settings: DEFAULT_STORE_SETTINGS,
-      paymentMethod: 'whatsapp_cod',
+      paymentMethod: 'cod',
     });
     expect(cod.prepaidDiscount).toBe(0);
     expect(cod.total).toBe(1000);
@@ -130,29 +129,21 @@ describe('25% Prepaid Discount & Razorpay Signature Verification', () => {
   });
 });
 
-describe('WhatsApp URL builder and short plain messages', () => {
+describe('WhatsApp enquiry URL builder and product enquiry message', () => {
   it('detects Android/iOS as mobile and builds whatsapp://send vs api.whatsapp.com', () => {
     expect(isMobileUserAgent('Mozilla/5.0 (Linux; Android 14)')).toBe(true);
     expect(isMobileUserAgent('Mozilla/5.0 (iPhone; CPU iPhone OS 17_5)')).toBe(true);
     expect(isMobileUserAgent('Mozilla/5.0 (Windows NT 10.0; Win64; x64)')).toBe(false);
 
-    const msg = buildSingleProductWhatsAppMessage(
+    const msg = buildProductEnquiryWhatsAppMessage(
       SAMPLE_WATCH,
-      2,
       'https://chennai-gadgets.vercel.app/product/11111111-1111-4111-8111-111111111111'
     );
+    expect(msg).toContain('Hi Chennai Gadgets, I am interested in this product:');
+    expect(msg).toContain('₹160');
     expect(buildWhatsAppUrl(msg, true).startsWith('whatsapp://send?phone=917305142434&text=')).toBe(true);
     expect(buildWhatsAppUrl(msg, false).startsWith('https://api.whatsapp.com/send?phone=917305142434&text=')).toBe(true);
     expect(buildWhatsAppWebUrl(msg)).not.toContain('wa.me');
-  });
-
-  it('formats short cart order message with one line per item plus total', () => {
-    const msg = buildCartWhatsAppMessage([
-      { product: SAMPLE_WATCH, quantity: 2 },
-      { product: SAMPLE_ANALOG, quantity: 1 },
-    ]);
-    expect(msg).toContain('Total: ₹608');
-    expect(msg.trimEnd().endsWith('Name & address:')).toBe(true);
   });
 });
 

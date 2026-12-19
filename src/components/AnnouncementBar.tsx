@@ -8,9 +8,9 @@ interface AnnouncementBarProps {
 }
 
 const DEFAULT_ANNOUNCEMENTS = [
-  'Extra 25% OFF on prepaid orders',
-  'Order on WhatsApp 7305142434',
-  'Fast Delivery across India',
+  'Extra 25% OFF on Online Prepaid Orders (UPI, Cards, Netbanking)',
+  'Need help? WhatsApp Enquiry 7305142434',
+  'Fast Delivery across India · Cash on Delivery Available',
 ];
 
 export function AnnouncementBar({ announcements }: AnnouncementBarProps) {

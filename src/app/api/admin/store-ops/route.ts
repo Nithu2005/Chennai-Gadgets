@@ -1,6 +1,10 @@
 import { NextResponse } from 'next/server';
 import { requireOwnerSession } from '@/lib/auth/owner';
+import { restoreStockAtomically } from '@/lib/orders/server';
+import { normalizeOrderStatus } from '@/lib/pricing';
 import { revalidateStorefrontPages } from '@/lib/revalidate-store';
+import { createServiceRoleClient } from '@/lib/supabase/server';
+import type { OrderItemSnapshot } from '@/types/store';
 
 /**
  * Protected admin operations endpoint for Orders, Customers, Reviews,
@@ -26,17 +30,69 @@ export async function POST(request: Request) {
     switch (action) {
       case 'updateOrderStatus': {
         const id = String(payload.id ?? '');
-        const order_status = String(payload.order_status ?? '');
-        if (!id || !['Placed', 'Packed', 'Shipped', 'Delivered', 'Cancelled'].includes(order_status)) {
-          return NextResponse.json({ error: 'Invalid order status.' }, { status: 400 });
+        const order_status = normalizeOrderStatus(payload.order_status);
+        const tracking_number =
+          payload.tracking_number !== undefined
+            ? String(payload.tracking_number ?? '').trim()
+            : undefined;
+        const payment_status =
+          payload.payment_status !== undefined
+            ? String(payload.payment_status ?? '').trim().toLowerCase()
+            : undefined;
+
+        if (!id) {
+          return NextResponse.json({ error: 'Invalid order ID.' }, { status: 400 });
         }
-        const { data, error } = await db
+
+        const service = createServiceRoleClient() ?? db;
+        const { data: existing } = await service
           .from('orders')
-          .update({ order_status })
+          .select('*')
+          .eq('id', id)
+          .maybeSingle();
+
+        const updates: Record<string, unknown> = {
+          order_status,
+          updated_at: new Date().toISOString(),
+        };
+        if (tracking_number !== undefined) {
+          updates.tracking_number = tracking_number;
+        }
+        if (
+          payment_status &&
+          [
+            'pending',
+            'paid',
+            'failed',
+            'refunded',
+            'cod_pending',
+            'cod_collected',
+          ].includes(payment_status)
+        ) {
+          updates.payment_status = payment_status;
+        }
+
+        const { data, error } = await service
+          .from('orders')
+          .update(updates)
           .eq('id', id)
           .select('*')
           .single();
         if (error) return NextResponse.json({ error: error.message }, { status: 400 });
+
+        if (
+          order_status === 'cancelled' &&
+          existing &&
+          normalizeOrderStatus(existing.order_status) !== 'cancelled' &&
+          existing.stock_deducted
+        ) {
+          const items = Array.isArray(existing.items)
+            ? (existing.items as OrderItemSnapshot[])
+            : [];
+          await restoreStockAtomically(service, existing.id, items);
+          revalidateStorefrontPages(items.map((i) => i.product_id));
+        }
+
         return NextResponse.json({ order: data });
       }
 
@@ -243,6 +299,16 @@ export async function POST(request: Request) {
                 0,
                 Math.round(Number(payload.free_shipping_limit) || 0)
               ),
+              cod_enabled:
+                typeof payload.cod_enabled === 'boolean'
+                  ? payload.cod_enabled
+                  : true,
+              cod_max_order_value:
+                payload.cod_max_order_value === '' ||
+                payload.cod_max_order_value === null ||
+                payload.cod_max_order_value === undefined
+                  ? null
+                  : Math.max(0, Math.round(Number(payload.cod_max_order_value) || 0)),
               whatsapp_number: String(payload.whatsapp_number ?? '7305142434').trim(),
               shop_address: String(payload.shop_address ?? '').trim(),
               support_email: String(payload.support_email ?? '').trim(),

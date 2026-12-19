@@ -1,6 +1,16 @@
 import { NextResponse } from 'next/server';
-import { verifyRazorpaySignature } from '@/lib/razorpay';
+import { sendOrderConfirmationEmails } from '@/lib/email';
+import {
+  deductStockAtomically,
+  recordCustomerOrderStats,
+} from '@/lib/orders/server';
+import {
+  createOrderReceiptToken,
+  verifyRazorpaySignature,
+} from '@/lib/razorpay';
+import { revalidateStorefrontPages } from '@/lib/revalidate-store';
 import { createServiceRoleClient } from '@/lib/supabase/server';
+import type { OrderItemSnapshot } from '@/types/store';
 
 export async function POST(request: Request) {
   let body: {
@@ -16,7 +26,7 @@ export async function POST(request: Request) {
   }
 
   const orderNumber =
-    typeof body.orderNumber === 'string' ? body.orderNumber.trim() : '';
+    typeof body.orderNumber === 'string' ? body.orderNumber.trim().toUpperCase() : '';
   const razorpayOrderId =
     typeof body.razorpay_order_id === 'string' ? body.razorpay_order_id.trim() : '';
   const razorpayPaymentId =
@@ -72,68 +82,78 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: 'Order not found.' }, { status: 404 });
   }
 
-  if (order.payment_status !== 'paid') {
-    const { error: updateErr } = await service
-      .from('orders')
-      .update({
-        payment_status: 'paid',
-        razorpay_payment_id: razorpayPaymentId,
-      })
-      .eq('id', order.id);
+  // Atomic claim: only transition to 'paid' once even if verify + webhook race
+  const { data: newlyPaid } = await service
+    .from('orders')
+    .update({
+      payment_status: 'paid',
+      order_status: 'confirmed',
+      razorpay_payment_id: razorpayPaymentId,
+      razorpay_signature: razorpaySignature,
+      updated_at: new Date().toISOString(),
+    })
+    .eq('id', order.id)
+    .neq('payment_status', 'paid')
+    .select('*')
+    .maybeSingle();
 
-    if (updateErr) {
-      return NextResponse.json(
-        { error: 'Unable to confirm order payment.' },
-        { status: 500 }
-      );
+  if (newlyPaid) {
+    const items = Array.isArray(newlyPaid.items)
+      ? (newlyPaid.items as OrderItemSnapshot[])
+      : [];
+
+    const stockRes = await deductStockAtomically(service, newlyPaid.id, items);
+    if (!stockRes.ok) {
+      // Payment succeeded but stock exhausted at commit time -> alert owner immediately
+      console.error('[Stock warning after paid order]', newlyPaid.order_number, stockRes.error);
     }
 
-    // Update customer lifetime order stats
-    if (order.customer_id) {
-      const { data: cust } = await service
-        .from('customers')
-        .select('total_orders, total_spent')
-        .eq('id', order.customer_id)
-        .maybeSingle();
+    await recordCustomerOrderStats(
+      service,
+      newlyPaid.customer_id,
+      newlyPaid.total_amount
+    );
 
-      if (cust) {
-        await service
-          .from('customers')
-          .update({
-            total_orders: (cust.total_orders ?? 0) + 1,
-            total_spent: (cust.total_spent ?? 0) + (order.total_amount ?? 0),
-            last_order_at: new Date().toISOString(),
-          })
-          .eq('id', order.customer_id);
-      }
-    }
+    await sendOrderConfirmationEmails({
+      orderNumber: newlyPaid.order_number,
+      customerName: newlyPaid.customer_name,
+      customerPhone: newlyPaid.customer_phone,
+      customerEmail: newlyPaid.customer_email,
+      shippingAddress: newlyPaid.shipping_address,
+      city: newlyPaid.city,
+      state: newlyPaid.state,
+      pincode: newlyPaid.pincode,
+      items,
+      subtotal: newlyPaid.subtotal,
+      discountAmount:
+        newlyPaid.discount_amount || newlyPaid.prepaid_discount || 0,
+      deliveryCharge:
+        newlyPaid.delivery_charge ?? newlyPaid.shipping_charge ?? 0,
+      totalAmount: newlyPaid.total_amount,
+      paymentMethod: 'online',
+      paymentStatus: 'paid',
+      estimatedDeliveryDate: newlyPaid.estimated_delivery_date,
+    });
 
-    // Increment product popularity scores
-    const items = Array.isArray(order.items) ? order.items : [];
-    for (const item of items) {
-      if (item?.product_id) {
-        const { data: pRow } = await service
-          .from('products')
-          .select('popularity_score')
-          .eq('id', item.product_id)
-          .maybeSingle();
-        if (pRow) {
-          await service
-            .from('products')
-            .update({
-              popularity_score:
-                (pRow.popularity_score ?? 0) + (Number(item.quantity) || 1),
-            })
-            .eq('id', item.product_id);
-        }
-      }
-    }
+    revalidateStorefrontPages(items.map((i) => i.product_id));
   }
 
-  return NextResponse.json({
+  const receiptToken = createOrderReceiptToken(order.order_number);
+  const res = NextResponse.json({
     ok: true,
     orderNumber: order.order_number,
     totalAmount: order.total_amount,
     prepaidDiscount: order.prepaid_discount,
+    receiptToken,
   });
+
+  res.cookies.set('cg_order_receipt', `${order.order_number}:${receiptToken}`, {
+    httpOnly: true,
+    sameSite: 'lax',
+    secure: process.env.NODE_ENV === 'production',
+    path: '/',
+    maxAge: 60 * 60 * 24,
+  });
+
+  return res;
 }

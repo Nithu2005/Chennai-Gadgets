@@ -3,18 +3,20 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import Image from 'next/image';
 import Link from 'next/link';
-import { Check, Heart, ShoppingCart, Star } from 'lucide-react';
+import { Check, Heart, ShoppingCart, Star, Zap } from 'lucide-react';
 import { WhatsAppIcon } from '@/components/StoreLogo';
 import { useCart } from '@/context/CartContext';
 import { useStoreCustomer } from '@/context/StoreCustomerContext';
+import { useStoreSettings } from '@/context/StoreSettingsContext';
 import { useInfiniteSlider } from '@/hooks/useInfiniteSlider';
 import { useWhatsAppLink } from '@/hooks/useWhatsAppLink';
 import { calculateDiscountPercent, formatINR } from '@/lib/format';
+import { calculateDualPricing } from '@/lib/pricing';
 import { SITE_CONFIG } from '@/lib/siteConfig';
 import { getProductCanonicalPath } from '@/lib/validation/product';
 import {
+  buildProductEnquiryWhatsAppMessage,
   buildProductShareUrl,
-  buildSingleProductWhatsAppMessage,
 } from '@/lib/whatsapp';
 import type { Product } from '@/types/product';
 
@@ -277,22 +279,24 @@ export function ProductCard({
 }) {
   const { addItem } = useCart();
   const { isWishlisted, toggleWishlist } = useStoreCustomer();
+  const settings = useStoreSettings();
   const [justAdded, setJustAdded] = useState(false);
 
-  const buildMessage = useCallback(
+  const buildEnquiryMessage = useCallback(
     (origin: string) =>
-      buildSingleProductWhatsAppMessage(
+      buildProductEnquiryWhatsAppMessage(
         product,
-        1,
         buildProductShareUrl(product.id, origin)
       ),
     [product]
   );
 
-  const { href: buyNowHref, isMobile } = useWhatsAppLink(buildMessage);
+  const { href: enquiryHref, isMobile } = useWhatsAppLink(buildEnquiryMessage);
 
   const discountPct = calculateDiscountPercent(product.price, product.mrp);
+  const dual = calculateDualPricing(product.price, settings, product.category);
   const productHref = getProductCanonicalPath(product);
+  const buyNowCheckoutHref = `/checkout?mode=buynow&product=${encodeURIComponent(product.id)}&qty=1`;
   const wishlisted = isWishlisted(product.id);
 
   const cardImages = Array.from(
@@ -347,45 +351,75 @@ export function ProductCard({
           >
             {product.name}
           </Link>
-          <div className="mt-1 flex items-baseline gap-2 flex-wrap">
-            <span className="text-base font-extrabold text-rg-accent">
-              {formatINR(product.price)}
-            </span>
-            {discountPct && product.mrp && (
+          <div className="mt-1.5 space-y-1">
+            <div className="flex items-baseline justify-between gap-2 text-xs">
+              <span className="text-rg-muted-on-white">Cash on Delivery:</span>
+              <span className="flex items-baseline gap-1.5 font-bold text-rg-rosewood">
+                <span>{formatINR(dual.codPrice)}</span>
+                {discountPct && product.mrp && (
+                  <span className="text-[11px] text-rg-muted line-through font-normal">
+                    {formatINR(product.mrp)}
+                  </span>
+                )}
+              </span>
+            </div>
+            {dual.isEligible && (
               <>
-                <span className="text-xs text-rg-muted line-through">
-                  {formatINR(product.mrp)}
-                </span>
-                <span className="text-[11px] font-bold text-rg-badge">
-                  {discountPct}% OFF
-                </span>
+                <div className="flex items-baseline justify-between gap-2">
+                  <span className="inline-flex items-center gap-1 text-xs font-bold text-emerald-700">
+                    <span>Prepaid:</span>
+                    <span className="px-1.5 py-0.5 rounded bg-emerald-600 text-white text-[9px] font-extrabold">
+                      {dual.discountPercent}% OFF
+                    </span>
+                  </span>
+                  <span className="text-base font-extrabold text-emerald-700">
+                    {formatINR(dual.prepaidPrice)}
+                  </span>
+                </div>
+                <p className="text-[11px] font-semibold text-emerald-700">
+                  Pay online and save {formatINR(dual.savings)}
+                </p>
               </>
             )}
           </div>
-          <div className="mt-auto pt-2 grid grid-cols-2 gap-2">
+          <div className="mt-auto pt-2.5 grid grid-cols-3 gap-1.5">
             <button
               type="button"
               disabled={!product.in_stock}
               onClick={handleAddToCart}
-              className={`h-9 rounded-lg text-xs font-bold inline-flex items-center justify-center gap-1 transition-colors ${
+              className={`min-h-[44px] px-2 rounded-xl text-[11px] sm:text-xs font-bold inline-flex items-center justify-center gap-1 transition-colors ${
                 !product.in_stock
                   ? 'bg-rg-tile text-rg-muted cursor-not-allowed'
                   : justAdded
-                    ? 'bg-rg-wa text-white'
+                    ? 'bg-emerald-600 text-white'
                     : 'bg-rg-primary hover:bg-rg-primary-hover text-white'
               }`}
             >
-              <ShoppingCart className="w-3.5 h-3.5" />
+              <ShoppingCart className="w-3.5 h-3.5 shrink-0" />
               <span>{justAdded ? 'Added' : 'Add to Cart'}</span>
             </button>
+            {product.in_stock ? (
+              <Link
+                href={buyNowCheckoutHref}
+                className="min-h-[44px] px-2 rounded-xl bg-rg-accent hover:bg-rg-primary-hover text-white text-[11px] sm:text-xs font-bold inline-flex items-center justify-center gap-1 transition-colors"
+              >
+                <Zap className="w-3.5 h-3.5 shrink-0" />
+                <span>Buy Now</span>
+              </Link>
+            ) : (
+              <span className="min-h-[44px] px-2 rounded-xl bg-rg-tile text-rg-muted text-[11px] sm:text-xs font-bold inline-flex items-center justify-center gap-1 cursor-not-allowed">
+                <span>Out of Stock</span>
+              </span>
+            )}
             <a
-              href={buyNowHref}
+              href={enquiryHref}
               target={isMobile ? undefined : '_blank'}
               rel={isMobile ? undefined : 'noopener noreferrer'}
-              className="h-9 rounded-lg bg-rg-wa hover:bg-rg-wa-hover text-white text-xs font-bold inline-flex items-center justify-center gap-1 transition-colors"
+              aria-label={`WhatsApp enquiry for ${product.name}`}
+              className="min-h-[44px] px-2 rounded-xl bg-rg-wa hover:bg-rg-wa-hover text-white text-[11px] sm:text-xs font-bold inline-flex items-center justify-center gap-1 transition-colors"
             >
-              <WhatsAppIcon className="w-3.5 h-3.5" />
-              <span>Buy Now</span>
+              <WhatsAppIcon className="w-3.5 h-3.5 shrink-0" />
+              <span>WhatsApp</span>
             </a>
           </div>
         </div>
@@ -472,83 +506,103 @@ export function ProductCard({
           </div>
         )}
 
-        <div className="mt-1.5 flex items-baseline gap-1.5 flex-wrap">
-          <span className="text-sm sm:text-base font-extrabold text-rg-accent">
-            {formatINR(product.price)}
-          </span>
-          {discountPct && product.mrp && (
-            <span className="text-[11px] text-rg-muted line-through">
-              {formatINR(product.mrp)}
+        {/* Dual COD / Prepaid Pricing */}
+        <div className="mt-1.5 space-y-0.5 rounded-xl bg-rg-blush/60 border border-rg-border/70 px-2 py-1.5">
+          <div className="flex items-baseline justify-between gap-1 text-[11px] leading-tight">
+            <span className="text-rg-muted-on-white truncate">COD:</span>
+            <span className="flex items-baseline gap-1 font-bold text-rg-rosewood tabular-nums shrink-0">
+              <span>{formatINR(dual.codPrice)}</span>
+              {discountPct && product.mrp && (
+                <span className="text-[10px] text-rg-muted line-through font-normal">
+                  {formatINR(product.mrp)}
+                </span>
+              )}
             </span>
-          )}
+          </div>
+
+          {dual.isEligible ? (
+            <>
+              <div className="flex items-center justify-between gap-1 leading-tight">
+                <span className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-700 min-w-0">
+                  <span>Prepaid:</span>
+                  <span className="px-1 py-0.5 rounded bg-emerald-600 text-white text-[9px] font-extrabold leading-none shrink-0">
+                    {dual.discountPercent}% OFF
+                  </span>
+                </span>
+                <span className="text-sm sm:text-base font-extrabold text-emerald-700 tabular-nums shrink-0">
+                  {formatINR(dual.prepaidPrice)}
+                </span>
+              </div>
+              <p className="text-[10px] font-semibold text-emerald-700 leading-tight truncate">
+                Pay online and save {formatINR(dual.savings)}
+              </p>
+            </>
+          ) : null}
         </div>
 
         {showActionButtons && (
-          <div className="mt-auto pt-2.5 grid grid-cols-2 gap-1.5 sm:gap-2">
-            <button
-              type="button"
-              tabIndex={btnTabIndex}
-              disabled={!product.in_stock}
-              onClick={handleAddToCart}
-              className={`h-8 sm:h-9 w-full inline-flex items-center justify-center gap-1 rounded-lg sm:rounded-xl font-bold transition-all cursor-pointer whitespace-nowrap ${
-                compactActions
-                  ? 'px-1 text-[10px] sm:px-2 sm:text-[11px]'
-                  : 'px-1.5 sm:px-2.5 text-[11px] sm:text-xs'
-              } ${
-                !product.in_stock
-                  ? 'bg-rg-tile text-rg-muted cursor-not-allowed'
-                  : justAdded
-                    ? 'bg-rg-wa text-white'
-                    : 'bg-rg-primary hover:bg-rg-primary-hover text-white'
-              }`}
-            >
-              {justAdded ? (
-                <>
-                  <Check className="w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0" />
-                  <span>Added</span>
-                </>
-              ) : (
-                <>
-                  <ShoppingCart className="w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0" />
-                  {compactActions ? (
-                    <>
-                      <span className="sm:hidden">Add</span>
-                      <span className="hidden sm:inline">Add to Cart</span>
-                    </>
-                  ) : (
-                    <span>Add to Cart</span>
-                  )}
-                </>
-              )}
-            </button>
-
-            {product.in_stock ? (
-              <a
-                href={buyNowHref}
+          <div className="mt-auto pt-2.5 space-y-1.5">
+            <div className="grid grid-cols-2 gap-1.5">
+              <button
+                type="button"
                 tabIndex={btnTabIndex}
-                target={isMobile ? undefined : '_blank'}
-                rel={isMobile ? undefined : 'noopener noreferrer'}
-                className={`h-8 sm:h-9 w-full inline-flex items-center justify-center gap-1 rounded-lg sm:rounded-xl font-bold bg-rg-wa hover:bg-rg-wa-hover text-white transition-colors whitespace-nowrap ${
-                  compactActions
-                    ? 'px-1 text-[10px] sm:px-2 sm:text-[11px]'
-                    : 'px-1.5 sm:px-2.5 text-[11px] sm:text-xs'
+                disabled={!product.in_stock}
+                onClick={handleAddToCart}
+                className={`min-h-[44px] w-full inline-flex items-center justify-center gap-1 rounded-xl font-bold transition-all cursor-pointer whitespace-nowrap px-1.5 text-[11px] sm:text-xs ${
+                  !product.in_stock
+                    ? 'bg-rg-tile text-rg-muted cursor-not-allowed'
+                    : justAdded
+                      ? 'bg-emerald-600 text-white'
+                      : 'bg-rg-primary hover:bg-rg-primary-hover text-white'
                 }`}
               >
-                <WhatsAppIcon className="w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0" />
-                <span>Buy Now</span>
-              </a>
-            ) : (
-              <span
-                className={`h-8 sm:h-9 w-full inline-flex items-center justify-center gap-1 rounded-lg sm:rounded-xl font-bold bg-rg-tile text-rg-muted cursor-not-allowed whitespace-nowrap ${
-                  compactActions
-                    ? 'px-1 text-[10px] sm:px-2 sm:text-[11px]'
-                    : 'px-1.5 sm:px-2.5 text-[11px] sm:text-xs'
-                }`}
-              >
-                <WhatsAppIcon className="w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0" />
-                <span>Buy Now</span>
-              </span>
-            )}
+                {justAdded ? (
+                  <>
+                    <Check className="w-3.5 h-3.5 shrink-0" />
+                    <span>Added</span>
+                  </>
+                ) : (
+                  <>
+                    <ShoppingCart className="w-3.5 h-3.5 shrink-0" />
+                    {compactActions ? (
+                      <>
+                        <span className="sm:hidden">Add</span>
+                        <span className="hidden sm:inline">Add to Cart</span>
+                      </>
+                    ) : (
+                      <span>{product.in_stock ? 'Add to Cart' : 'Out'}</span>
+                    )}
+                  </>
+                )}
+              </button>
+
+              {product.in_stock ? (
+                <Link
+                  href={buyNowCheckoutHref}
+                  tabIndex={btnTabIndex}
+                  className="min-h-[44px] w-full inline-flex items-center justify-center gap-1 rounded-xl font-bold bg-rg-accent hover:bg-rg-primary-hover text-white transition-colors whitespace-nowrap px-1.5 text-[11px] sm:text-xs"
+                >
+                  <Zap className="w-3.5 h-3.5 shrink-0" />
+                  <span>Buy Now</span>
+                </Link>
+              ) : (
+                <span className="min-h-[44px] w-full inline-flex items-center justify-center gap-1 rounded-xl font-bold bg-rg-tile text-rg-muted cursor-not-allowed whitespace-nowrap px-1.5 text-[11px] sm:text-xs">
+                  <span>Out of Stock</span>
+                </span>
+              )}
+            </div>
+
+            <a
+              href={enquiryHref}
+              tabIndex={btnTabIndex}
+              target={isMobile ? undefined : '_blank'}
+              rel={isMobile ? undefined : 'noopener noreferrer'}
+              aria-label={`Enquire about ${product.name} on WhatsApp`}
+              className="min-h-[44px] w-full inline-flex items-center justify-center gap-1.5 rounded-xl font-bold bg-rg-wa hover:bg-rg-wa-hover text-white transition-colors whitespace-nowrap px-2 text-[11px] sm:text-xs"
+            >
+              <WhatsAppIcon className="w-3.5 h-3.5 shrink-0" />
+              <span>WhatsApp Enquiry</span>
+            </a>
           </div>
         )}
       </div>
