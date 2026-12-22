@@ -288,4 +288,51 @@ describe('Checkout validation, Razorpay webhook & Admin Orders security', () => 
     });
     expect(blocked.ok).toBe(false);
   });
+
+  it('signs and verifies pending online checkout tokens without creating an unpaid order', async () => {
+    const { signPendingOnlineCheckoutToken, verifyPendingOnlineCheckoutToken } =
+      await import('@/lib/orders/online-checkout');
+
+    const token = signPendingOnlineCheckoutToken({
+      razorpayOrderId: 'order_ABC123',
+      input: {
+        name: 'Ravi Kumar',
+        phone: '9876543210',
+        email: 'ravi@example.com',
+        pincode: '600078',
+        houseStreet: 'No 7',
+        areaLandmark: 'Nesapakkam',
+        address: 'No 7, Nesapakkam',
+        city: 'Chennai',
+        state: 'Tamil Nadu',
+        marketingConsent: false,
+        consentMessages: false,
+        paymentMethod: 'online',
+        couponCode: '',
+        expectedTotal: 216,
+        userId: null,
+        items: [{ productId: 'p1', quantity: 1 }],
+      },
+      snapshots: [],
+      totals: {
+        subtotal: 288,
+        couponDiscount: 0,
+        prepaidDiscount: 72,
+        discountAmount: 72,
+        deliveryCharge: 90,
+        total: 306,
+        totalPaise: 30600,
+      },
+      couponId: null,
+      couponCode: '',
+      estimatedDeliveryDate: 'Thu, 24 Dec',
+      createdIp: '127.0.0.1',
+    });
+
+    const verified = verifyPendingOnlineCheckoutToken(token, 'order_ABC123');
+    expect(verified).not.toBeNull();
+    expect(verified?.totals.total).toBe(306);
+    expect(verifyPendingOnlineCheckoutToken(token, 'order_WRONG')).toBeNull();
+    expect(verifyPendingOnlineCheckoutToken(`${token}tamper`, 'order_ABC123')).toBeNull();
+  });
 });

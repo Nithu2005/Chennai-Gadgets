@@ -5,6 +5,10 @@ import {
   recordOrderEvent,
 } from '@/lib/notifications/owner';
 import {
+  finalizeVerifiedOnlineOrder,
+  type PendingOnlineCheckoutPayload,
+} from '@/lib/orders/online-checkout';
+import {
   deductStockAtomically,
   recordCustomerOrderStats,
   restoreStockAtomically,
@@ -74,11 +78,30 @@ export async function POST(request: Request) {
     .eq('razorpay_order_id', razorpayOrderId)
     .maybeSingle();
 
-  if (!order) {
-    return NextResponse.json({ ok: true, ignored: true });
-  }
-
   if (eventName === 'payment.captured' || eventName === 'order.paid') {
+    if (!order) {
+      // Materialize paid order from pending_online_checkouts if verify callback didn't arrive first
+      try {
+        const { data: pendingRow } = await service
+          .from('pending_online_checkouts')
+          .select('payload')
+          .eq('razorpay_order_id', razorpayOrderId)
+          .maybeSingle();
+        if (pendingRow?.payload) {
+          await finalizeVerifiedOnlineOrder({
+            service,
+            payload: pendingRow.payload as PendingOnlineCheckoutPayload,
+            razorpayPaymentId,
+            trigger: `webhook:${eventName}`,
+          });
+          return NextResponse.json({ ok: true });
+        }
+      } catch {
+        // Pending table absent or missing
+      }
+      return NextResponse.json({ ok: true, ignored: true });
+    }
+
     const { data: newlyPaid } = await service
       .from('orders')
       .update({
@@ -125,45 +148,39 @@ export async function POST(request: Request) {
       await issuePostPurchaseCouponForOrder(order.id);
     }
 
-    // Atomic notified_at lock guarantees retried webhooks never double-notify
     dispatchBackgroundTask(
       notifyOwnerForOrderOnce(order.id, { trigger: `webhook:${eventName}` })
     );
   } else if (eventName === 'payment.failed') {
-    const { data: updatedFailed } = await service
-      .from('orders')
-      .update({
-        payment_status: 'failed',
-        razorpay_payment_id: razorpayPaymentId || order.razorpay_payment_id,
-        updated_at: new Date().toISOString(),
-      })
-      .eq('id', order.id)
-      .neq('payment_status', 'paid')
-      .select('*')
-      .maybeSingle();
-
-    if (updatedFailed) {
-      await recordOrderEvent(
-        service,
-        updatedFailed.id,
-        'payment_failed',
-        `Razorpay webhook reported payment.failed (${razorpayPaymentId || 'n/a'})`
-      );
+    // Discard abandoned pending checkout — never leave failed online attempts as placed orders
+    try {
+      await service
+        .from('pending_online_checkouts')
+        .delete()
+        .eq('razorpay_order_id', razorpayOrderId);
+    } catch {
+      // Optional table
     }
 
-    if (updatedFailed?.stock_deducted) {
-      const items = Array.isArray(updatedFailed.items)
-        ? (updatedFailed.items as OrderItemSnapshot[])
-        : [];
-      await restoreStockAtomically(service, updatedFailed.id, items);
+    if (order && order.payment_status !== 'paid') {
+      if (order.stock_deducted) {
+        const items = Array.isArray(order.items)
+          ? (order.items as OrderItemSnapshot[])
+          : [];
+        await restoreStockAtomically(service, order.id, items);
+      }
+      const {
+        releaseCouponForOrder,
+        voidEarnedCouponForOrder,
+      } = await import('@/lib/coupons/post-purchase');
+      await releaseCouponForOrder(service, order.id, 'Razorpay webhook payment.failed');
+      await voidEarnedCouponForOrder(service, order.id, 'Payment failed');
+      await service
+        .from('orders')
+        .delete()
+        .eq('id', order.id)
+        .neq('payment_status', 'paid');
     }
-
-    const {
-      releaseCouponForOrder,
-      voidEarnedCouponForOrder,
-    } = await import('@/lib/coupons/post-purchase');
-    await releaseCouponForOrder(service, order.id, 'Razorpay webhook payment.failed');
-    await voidEarnedCouponForOrder(service, order.id, 'Payment failed');
   }
 
   return NextResponse.json({ ok: true });

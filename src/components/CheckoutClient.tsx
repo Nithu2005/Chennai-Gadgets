@@ -347,7 +347,7 @@ export function CheckoutClient({
         amount: orderData.amountPaise,
         currency: orderData.currency,
         name: 'Chennai Gadgets',
-        description: `Order ${orderData.orderNumber} (${settings.prepaid_discount_percent}% Prepaid OFF)`,
+        description: `Chennai Gadgets Online Checkout (${settings.prepaid_discount_percent}% Prepaid OFF)`,
         order_id: orderData.razorpayOrderId,
         prefill: {
           name: name.trim(),
@@ -362,16 +362,15 @@ export function CheckoutClient({
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
               body: JSON.stringify({
-                orderNumber: orderData.orderNumber,
                 razorpayOrderId: orderData.razorpayOrderId,
+                reason: 'Customer closed Razorpay payment modal',
               }),
             }).catch(() => {});
             setSubmitting(false);
-            setFailedOrderAttempt({
-              orderNumber: orderData.orderNumber,
-              reason:
-                'Payment window was closed before completing payment. You can retry paying online or switch to Cash on Delivery.',
-            });
+            setFailedOrderAttempt(null);
+            setError(
+              'Payment cancelled. No order was placed — you can try Pay Online again or select Cash on Delivery.'
+            );
           },
         },
         handler: async (response: {
@@ -385,7 +384,7 @@ export function CheckoutClient({
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
               body: JSON.stringify({
-                orderNumber: orderData.orderNumber,
+                checkoutToken: orderData.checkoutToken,
                 razorpay_order_id: response.razorpay_order_id,
                 razorpay_payment_id: response.razorpay_payment_id,
                 razorpay_signature: response.razorpay_signature,
@@ -394,21 +393,20 @@ export function CheckoutClient({
             const verifyData = await verifyRes.json();
             if (!verifyRes.ok) {
               setSubmitting(false);
-              setFailedOrderAttempt({
-                orderNumber: orderData.orderNumber,
-                reason:
-                  verifyData.error ||
-                  'Payment verification could not be completed. Retry or switch to COD.',
-              });
+              setFailedOrderAttempt(null);
+              setError(
+                verifyData.error ||
+                  'Payment verification could not be completed. No order was placed — retry Pay Online or choose Cash on Delivery.'
+              );
               return;
             }
             saveDeviceProfile();
             if (!isBuyNowMode) clearCart();
-            router.push(`/order/${encodeURIComponent(orderData.orderNumber)}`);
+            router.push(`/order/${encodeURIComponent(verifyData.orderNumber)}`);
           } catch {
             setSubmitting(false);
             setError(
-              'Network error verifying payment. If money was debited, check Track Order with your Order ID.'
+              'Network error verifying payment. If money was debited, contact support with your payment reference.'
             );
           }
         },
@@ -422,16 +420,15 @@ export function CheckoutClient({
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
-              orderNumber: orderData.orderNumber,
               razorpayOrderId: orderData.razorpayOrderId,
+              reason: 'Razorpay payment failed',
             }),
           }).catch(() => {});
           setSubmitting(false);
-          setFailedOrderAttempt({
-            orderNumber: orderData.orderNumber,
-            reason:
-              'Your payment could not be completed. No amount was captured — retry online payment or switch to Cash on Delivery.',
-          });
+          setFailedOrderAttempt(null);
+          setError(
+            'Your payment could not be completed and no order was placed. Retry Pay Online or switch to Cash on Delivery.'
+          );
         });
       }
 

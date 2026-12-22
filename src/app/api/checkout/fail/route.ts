@@ -1,12 +1,11 @@
 import { NextResponse } from 'next/server';
-import { recordOrderEvent } from '@/lib/notifications/owner';
 import { restoreStockAtomically } from '@/lib/orders/server';
 import { createServiceRoleClient } from '@/lib/supabase/server';
 import type { OrderItemSnapshot } from '@/types/store';
 
 /**
- * Mark an unpaid online order attempt as failed and restore any reserved stock.
- * Never overwrites an already-paid order and NEVER sends a new-order alert.
+ * Clean up abandoned / cancelled online checkout attempts.
+ * Never saves a failed/cancelled Razorpay attempt as a placed order.
  */
 export async function POST(request: Request) {
   let body: { orderNumber?: unknown; razorpayOrderId?: unknown; reason?: unknown };
@@ -25,7 +24,7 @@ export async function POST(request: Request) {
       ? body.reason.trim()
       : 'Payment cancelled or failed by customer';
 
-  if (!orderNumber || !razorpayOrderId) {
+  if (!razorpayOrderId && !orderNumber) {
     return NextResponse.json({ error: 'Missing order identifiers.' }, { status: 400 });
   }
 
@@ -34,43 +33,48 @@ export async function POST(request: Request) {
     return NextResponse.json({ ok: true });
   }
 
-  const { data: order } = await service
-    .from('orders')
-    .select('*')
-    .eq('order_number', orderNumber)
-    .eq('razorpay_order_id', razorpayOrderId)
-    .maybeSingle();
-
-  if (!order || order.payment_status === 'paid') {
-    return NextResponse.json({ ok: true });
+  if (razorpayOrderId) {
+    try {
+      await service
+        .from('pending_online_checkouts')
+        .delete()
+        .eq('razorpay_order_id', razorpayOrderId);
+    } catch {
+      // Optional table
+    }
   }
 
-  const { data: failedRow } = await service
-    .from('orders')
-    .update({
-      payment_status: 'failed',
-      updated_at: new Date().toISOString(),
-    })
-    .eq('id', order.id)
-    .neq('payment_status', 'paid')
-    .select('id')
-    .maybeSingle();
+  // Clean up any legacy pre-created unpaid order row so cancelled payments never show as placed orders
+  if (razorpayOrderId) {
+    const { data: unpaidOrder } = await service
+      .from('orders')
+      .select('*')
+      .eq('razorpay_order_id', razorpayOrderId)
+      .neq('payment_status', 'paid')
+      .maybeSingle();
 
-  if (failedRow) {
-    await recordOrderEvent(service, order.id, 'payment_failed', reason);
+    if (unpaidOrder) {
+      if (unpaidOrder.stock_deducted) {
+        const items = Array.isArray(unpaidOrder.items)
+          ? (unpaidOrder.items as OrderItemSnapshot[])
+          : [];
+        await restoreStockAtomically(service, unpaidOrder.id, items);
+      }
+
+      const {
+        releaseCouponForOrder,
+        voidEarnedCouponForOrder,
+      } = await import('@/lib/coupons/post-purchase');
+      await releaseCouponForOrder(service, unpaidOrder.id, reason);
+      await voidEarnedCouponForOrder(service, unpaidOrder.id, reason);
+
+      await service
+        .from('orders')
+        .delete()
+        .eq('id', unpaidOrder.id)
+        .neq('payment_status', 'paid');
+    }
   }
 
-  if (order.stock_deducted) {
-    const items = Array.isArray(order.items) ? (order.items as OrderItemSnapshot[]) : [];
-    await restoreStockAtomically(service, order.id, items);
-  }
-
-  const {
-    releaseCouponForOrder,
-    voidEarnedCouponForOrder,
-  } = await import('@/lib/coupons/post-purchase');
-  await releaseCouponForOrder(service, order.id, reason);
-  await voidEarnedCouponForOrder(service, order.id, reason);
-
-  return NextResponse.json({ ok: true, orderNumber: order.order_number });
+  return NextResponse.json({ ok: true });
 }

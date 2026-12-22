@@ -852,3 +852,14 @@ CREATE POLICY "Owner can manage contact messages"
   ON public.contact_messages FOR ALL TO authenticated
   USING (public.is_store_owner())
   WITH CHECK (public.is_store_owner());
+
+-- 13. Pending Online Checkouts (holds Razorpay attempt until payment is verified; no order row is created on cancel)
+CREATE TABLE IF NOT EXISTS public.pending_online_checkouts (
+  razorpay_order_id TEXT PRIMARY KEY,
+  payload JSONB NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+ALTER TABLE public.pending_online_checkouts ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON public.pending_online_checkouts FROM anon, authenticated;
+GRANT ALL ON public.pending_online_checkouts TO service_role;

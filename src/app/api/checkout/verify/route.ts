@@ -5,6 +5,11 @@ import {
   recordOrderEvent,
 } from '@/lib/notifications/owner';
 import {
+  finalizeVerifiedOnlineOrder,
+  type PendingOnlineCheckoutPayload,
+  verifyPendingOnlineCheckoutToken,
+} from '@/lib/orders/online-checkout';
+import {
   deductStockAtomically,
   recordCustomerOrderStats,
 } from '@/lib/orders/server';
@@ -19,6 +24,7 @@ import type { OrderItemSnapshot } from '@/types/store';
 export async function POST(request: Request) {
   let body: {
     orderNumber?: unknown;
+    checkoutToken?: unknown;
     razorpay_order_id?: unknown;
     razorpay_payment_id?: unknown;
     razorpay_signature?: unknown;
@@ -31,6 +37,8 @@ export async function POST(request: Request) {
 
   const orderNumber =
     typeof body.orderNumber === 'string' ? body.orderNumber.trim().toUpperCase() : '';
+  const checkoutToken =
+    typeof body.checkoutToken === 'string' ? body.checkoutToken.trim() : '';
   const razorpayOrderId =
     typeof body.razorpay_order_id === 'string' ? body.razorpay_order_id.trim() : '';
   const razorpayPaymentId =
@@ -42,12 +50,7 @@ export async function POST(request: Request) {
       ? body.razorpay_signature.trim()
       : '';
 
-  if (
-    !orderNumber ||
-    !razorpayOrderId ||
-    !razorpayPaymentId ||
-    !razorpaySignature
-  ) {
+  if (!razorpayOrderId || !razorpayPaymentId || !razorpaySignature) {
     return NextResponse.json(
       { error: 'Missing payment verification details.' },
       { status: 400 }
@@ -75,18 +78,78 @@ export async function POST(request: Request) {
     );
   }
 
-  const { data: order, error: fetchErr } = await service
-    .from('orders')
-    .select('*')
-    .eq('order_number', orderNumber)
-    .eq('razorpay_order_id', razorpayOrderId)
-    .maybeSingle();
+  // Primary flow: materialize confirmed order ONLY NOW from signed checkoutToken or pending_online_checkouts
+  let pendingPayload = checkoutToken
+    ? verifyPendingOnlineCheckoutToken(checkoutToken, razorpayOrderId)
+    : null;
 
-  if (fetchErr || !order) {
-    return NextResponse.json({ error: 'Order not found.' }, { status: 404 });
+  if (!pendingPayload) {
+    try {
+      const { data: pendingRow } = await service
+        .from('pending_online_checkouts')
+        .select('payload')
+        .eq('razorpay_order_id', razorpayOrderId)
+        .maybeSingle();
+      if (pendingRow?.payload) {
+        pendingPayload = pendingRow.payload as PendingOnlineCheckoutPayload;
+      }
+    } catch {
+      // Optional table may not exist yet
+    }
   }
 
-  // Atomic transition to 'paid' ONCE across concurrent verify + webhook callbacks
+  if (pendingPayload) {
+    const finalized = await finalizeVerifiedOnlineOrder({
+      service,
+      payload: pendingPayload,
+      razorpayPaymentId,
+      razorpaySignature,
+      trigger: 'checkout_verify',
+    });
+
+    if (!finalized.ok) {
+      return NextResponse.json({ error: finalized.error }, { status: 500 });
+    }
+
+    const res = NextResponse.json({
+      ok: true,
+      orderNumber: finalized.orderNumber,
+      totalAmount: finalized.totalAmount,
+      prepaidDiscount: finalized.prepaidDiscount,
+      receiptToken: finalized.receiptToken,
+    });
+
+    res.cookies.set(
+      'cg_order_receipt',
+      `${finalized.orderNumber}:${finalized.receiptToken}`,
+      {
+        httpOnly: true,
+        sameSite: 'lax',
+        secure: process.env.NODE_ENV === 'production',
+        path: '/',
+        maxAge: 60 * 60 * 24,
+      }
+    );
+    return res;
+  }
+
+  // Legacy fallback if an order row already existed for this razorpay_order_id
+  let orderQuery = service
+    .from('orders')
+    .select('*')
+    .eq('razorpay_order_id', razorpayOrderId);
+  if (orderNumber) {
+    orderQuery = orderQuery.eq('order_number', orderNumber);
+  }
+  const { data: order, error: fetchErr } = await orderQuery.maybeSingle();
+
+  if (fetchErr || !order) {
+    return NextResponse.json(
+      { error: 'Unable to verify checkout session. Contact support if payment was debited.' },
+      { status: 404 }
+    );
+  }
+
   const { data: newlyPaid } = await service
     .from('orders')
     .update({
@@ -113,16 +176,7 @@ export async function POST(request: Request) {
       `Verified via checkout callback (${razorpayPaymentId})`
     );
 
-    const stockRes = await deductStockAtomically(service, newlyPaid.id, items);
-    if (!stockRes.ok) {
-      await recordOrderEvent(
-        service,
-        newlyPaid.id,
-        'stock_warning',
-        stockRes.error
-      );
-    }
-
+    await deductStockAtomically(service, newlyPaid.id, items);
     await recordCustomerOrderStats(
       service,
       newlyPaid.customer_id,
@@ -137,17 +191,10 @@ export async function POST(request: Request) {
     if (newlyPaid.coupon_id) {
       await markCouponUsedAtomically(service, newlyPaid.coupon_id, newlyPaid.id);
     }
-
     await issuePostPurchaseCouponForOrder(newlyPaid.id);
-
     revalidateStorefrontPages(items.map((i) => i.product_id));
-  } else {
-    // Ensure post-purchase coupon exists idempotently even if webhook raced ahead
-    const { issuePostPurchaseCouponForOrder } = await import('@/lib/coupons/post-purchase');
-    await issuePostPurchaseCouponForOrder(order.id);
   }
 
-  // Idempotent owner notification (never blocks customer receipt & never fires twice)
   dispatchBackgroundTask(
     notifyOwnerForOrderOnce(order.id, { trigger: 'checkout_verify' })
   );

@@ -1,17 +1,12 @@
+import crypto from 'crypto';
 import { NextResponse } from 'next/server';
-import { recordOrderEvent } from '@/lib/notifications/owner';
+import { signPendingOnlineCheckoutToken } from '@/lib/orders/online-checkout';
 import {
   computeAuthoritativeOrder,
   extractClientIp,
-  insertNormalizedOrderItems,
-  upsertCustomerFromOrder,
   validateCheckoutInput,
 } from '@/lib/orders/server';
-import {
-  createOrderReceiptToken,
-  createRazorpayOrder,
-  getRazorpayConfig,
-} from '@/lib/razorpay';
+import { createRazorpayOrder, getRazorpayConfig } from '@/lib/razorpay';
 import { fetchStoreSettings } from '@/lib/store-data';
 
 export async function POST(request: Request) {
@@ -78,127 +73,64 @@ export async function POST(request: Request) {
       );
     }
 
-    const customerId = await upsertCustomerFromOrder({
-      input: parsed.data,
-      orderTotal: totals.total,
-      incrementSpent: false,
+    const receiptRef = `cg_${crypto.randomUUID().replace(/-/g, '').slice(0, 16)}`;
+
+    // Create ONLY the Razorpay order right now; the database order row (`CG-XXXXX`)
+    // is created ONLY AFTER Razorpay payment succeeds & is verified.
+    const razorpayOrder = await createRazorpayOrder({
+      amountInPaise: totals.totalPaise,
+      receipt: receiptRef,
+      notes: {
+        receipt_ref: receiptRef,
+        customer_phone: parsed.data.phone,
+        customer_name: parsed.data.name.slice(0, 60),
+      },
     });
 
-    // Omit order_number so Postgres DEFAULT ('CG-' || nextval('order_seq')) assigns it atomically
-    const { data: insertedOrder, error: insertErr } = await service
-      .from('orders')
-      .insert({
-        customer_id: customerId,
-        user_id: parsed.data.userId,
-        customer_name: parsed.data.name,
-        customer_phone: parsed.data.phone,
-        customer_email: parsed.data.email,
-        house_street: parsed.data.houseStreet,
-        area_landmark: parsed.data.areaLandmark,
-        shipping_address: parsed.data.address,
-        pincode: parsed.data.pincode,
-        city: parsed.data.city,
-        state: parsed.data.state,
-        items: snapshots,
+    const pendingPayload = {
+      razorpayOrderId: razorpayOrder.id,
+      input: parsed.data,
+      snapshots,
+      totals: {
         subtotal: totals.subtotal,
-        coupon_id: coupon?.id ?? null,
-        coupon_code: couponCode,
-        coupon_discount: totals.couponDiscount,
-        prepaid_discount: totals.prepaidDiscount,
-        discount_amount: totals.discountAmount,
-        shipping_charge: totals.deliveryCharge,
-        delivery_charge: totals.deliveryCharge,
-        total_amount: totals.total,
+        couponDiscount: totals.couponDiscount,
+        prepaidDiscount: totals.prepaidDiscount,
+        discountAmount: totals.discountAmount,
+        deliveryCharge: totals.deliveryCharge,
         total: totals.total,
-        payment_method: 'online',
-        payment_status: 'pending',
-        order_status: 'placed',
-        razorpay_order_id: '',
-        estimated_delivery_date: pincodeInfo.estimatedDeliveryDate,
-        stock_deducted: false,
-        marketing_consent: parsed.data.marketingConsent,
-        consent_messages: parsed.data.consentMessages,
-        consent_at: parsed.data.consentMessages ? new Date().toISOString() : null,
-        created_ip: extractClientIp(request),
-      })
-      .select('id, order_number')
-      .single();
+        totalPaise: totals.totalPaise,
+      },
+      couponId: coupon?.id ?? null,
+      couponCode,
+      estimatedDeliveryDate: pincodeInfo.estimatedDeliveryDate,
+      createdIp: extractClientIp(request),
+    };
 
-    if (insertErr || !insertedOrder) {
-      const msg = insertErr?.message || '';
-      if (msg.includes('public.orders') || insertErr?.code === 'PGRST205') {
-        return NextResponse.json(
-          {
-            error:
-              'Order tables are not created in Supabase yet. Run supabase/migration_v4.sql in your Supabase SQL Editor.',
-          },
-          { status: 503 }
-        );
-      }
-      throw new Error(msg || 'Unable to create order.');
-    }
+    const checkoutToken = signPendingOnlineCheckoutToken(pendingPayload);
 
-    const orderNumber = insertedOrder.order_number;
-
-    // Atomically reserve single-use coupon before Razorpay payment popup opens
-    if (coupon) {
-      const { reserveCouponAtomically } = await import('@/lib/coupons/post-purchase');
-      const resv = await reserveCouponAtomically(service, coupon, insertedOrder.id);
-      if (!resv.ok) {
-        await service.from('orders').delete().eq('id', insertedOrder.id);
-        return NextResponse.json({ error: resv.error }, { status: 409 });
-      }
-    }
-
+    // Best-effort backup in pending_online_checkouts so Razorpay webhook can also recover
+    // paid orders even if the browser closes before /api/checkout/verify finishes.
     try {
-      const razorpayOrder = await createRazorpayOrder({
-        amountInPaise: totals.totalPaise,
-        receipt: orderNumber,
-        notes: {
-          order_number: orderNumber,
-          customer_phone: parsed.data.phone,
+      await service.from('pending_online_checkouts').upsert(
+        {
+          razorpay_order_id: razorpayOrder.id,
+          payload: pendingPayload,
+          created_at: new Date().toISOString(),
         },
-      });
-
-      await service
-        .from('orders')
-        .update({ razorpay_order_id: razorpayOrder.id })
-        .eq('id', insertedOrder.id);
-
-      await insertNormalizedOrderItems(service, insertedOrder.id, snapshots, 'online');
-      await recordOrderEvent(
-        service,
-        insertedOrder.id,
-        'placed',
-        `Online order ${orderNumber} initialized (Razorpay ${razorpayOrder.id})`
+        { onConflict: 'razorpay_order_id' }
       );
-
-      return NextResponse.json({
-        orderNumber,
-        razorpayOrderId: razorpayOrder.id,
-        amountPaise: razorpayOrder.amount,
-        currency: razorpayOrder.currency,
-        keyId: rzpConfig.keyId,
-        totals,
-        receiptToken: createOrderReceiptToken(orderNumber),
-      });
-    } catch (rzpErr) {
-      await service
-        .from('orders')
-        .update({ payment_status: 'failed' })
-        .eq('id', insertedOrder.id);
-      if (coupon) {
-        const { releaseCouponForOrder } = await import('@/lib/coupons/post-purchase');
-        await releaseCouponForOrder(service, insertedOrder.id, 'Razorpay order initialization failed');
-      }
-      await recordOrderEvent(
-        service,
-        insertedOrder.id,
-        'payment_failed',
-        `Razorpay order creation failed: ${rzpErr instanceof Error ? rzpErr.message : 'unknown'}`
-      );
-      throw rzpErr;
+    } catch {
+      // Safe fallback: signed checkoutToken carries the full verified payload
     }
+
+    return NextResponse.json({
+      razorpayOrderId: razorpayOrder.id,
+      amountPaise: razorpayOrder.amount,
+      currency: razorpayOrder.currency,
+      keyId: rzpConfig.keyId,
+      totals,
+      checkoutToken,
+    });
   } catch (err) {
     return NextResponse.json(
       {
