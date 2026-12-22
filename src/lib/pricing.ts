@@ -82,7 +82,7 @@ export const DEFAULT_STORE_SETTINGS: StoreSettings = {
   prepaid_max_discount: null,
   shipping_charge: 90,
   free_shipping_limit: 599,
-  online_payment_enabled: false,
+  online_payment_enabled: true,
   cod_enabled: true,
   cod_max_order_value: 5000,
   whatsapp_number: SITE_CONFIG.phoneDisplay,

@@ -221,62 +221,74 @@ export async function POST(request: Request) {
       }
 
       case 'saveSettings': {
-        const { data, error } = await db
-          .from('store_settings')
-          .upsert(
-            {
-              id: 1,
-              announcements: Array.isArray(payload.announcements)
-                ? payload.announcements
-                : [],
-              prepaid_discount_percent: Math.max(
-                0,
-                Math.min(90, Math.round(Number(payload.prepaid_discount_percent) || 0))
-              ),
-              prepaid_eligible_categories: Array.isArray(
-                payload.prepaid_eligible_categories
-              )
-                ? payload.prepaid_eligible_categories
-                : [],
-              prepaid_max_discount: payload.prepaid_max_discount
-                ? Math.round(Number(payload.prepaid_max_discount))
-                : null,
-              shipping_charge: Math.max(
-                0,
-                Math.round(Number(payload.shipping_charge) || 0)
-              ),
-              free_shipping_limit: Math.max(
-                0,
-                Math.round(Number(payload.free_shipping_limit) || 0)
-              ),
-              online_payment_enabled:
-                typeof payload.online_payment_enabled === 'boolean'
-                  ? payload.online_payment_enabled
-                  : false,
-              cod_enabled:
-                typeof payload.cod_enabled === 'boolean'
-                  ? payload.cod_enabled
-                  : true,
-              cod_max_order_value:
-                payload.cod_max_order_value === '' ||
-                payload.cod_max_order_value === null ||
-                payload.cod_max_order_value === undefined
-                  ? null
-                  : Math.max(0, Math.round(Number(payload.cod_max_order_value) || 0)),
-              whatsapp_number: String(payload.whatsapp_number ?? '7305142434').trim(),
-              shop_address: String(payload.shop_address ?? '').trim(),
-              support_email: String(payload.support_email ?? '').trim(),
-              category_images: payload.category_images ?? {},
-              policies: payload.policies ?? {},
-              notification_settings: payload.notification_settings ?? undefined,
-              post_purchase_coupon_settings:
-                payload.post_purchase_coupon_settings ?? undefined,
-              updated_at: new Date().toISOString(),
-            },
-            { onConflict: 'id' }
+        const settingsPayload: Record<string, unknown> = {
+          id: 1,
+          announcements: Array.isArray(payload.announcements)
+            ? payload.announcements
+            : [],
+          prepaid_discount_percent: Math.max(
+            0,
+            Math.min(90, Math.round(Number(payload.prepaid_discount_percent) || 0))
+          ),
+          prepaid_eligible_categories: Array.isArray(
+            payload.prepaid_eligible_categories
           )
+            ? payload.prepaid_eligible_categories
+            : [],
+          prepaid_max_discount: payload.prepaid_max_discount
+            ? Math.round(Number(payload.prepaid_max_discount))
+            : null,
+          shipping_charge: Math.max(
+            0,
+            Math.round(Number(payload.shipping_charge) || 0)
+          ),
+          free_shipping_limit: Math.max(
+            0,
+            Math.round(Number(payload.free_shipping_limit) || 0)
+          ),
+          online_payment_enabled:
+            typeof payload.online_payment_enabled === 'boolean'
+              ? payload.online_payment_enabled
+              : true,
+          cod_enabled:
+            typeof payload.cod_enabled === 'boolean'
+              ? payload.cod_enabled
+              : true,
+          cod_max_order_value:
+            payload.cod_max_order_value === '' ||
+            payload.cod_max_order_value === null ||
+            payload.cod_max_order_value === undefined
+              ? null
+              : Math.max(0, Math.round(Number(payload.cod_max_order_value) || 0)),
+          whatsapp_number: String(payload.whatsapp_number ?? '7305142434').trim(),
+          shop_address: String(payload.shop_address ?? '').trim(),
+          support_email: String(payload.support_email ?? '').trim(),
+          category_images: payload.category_images ?? {},
+          policies: payload.policies ?? {},
+          notification_settings: payload.notification_settings ?? undefined,
+          post_purchase_coupon_settings:
+            payload.post_purchase_coupon_settings ?? undefined,
+          updated_at: new Date().toISOString(),
+        };
+
+        let { data, error } = await db
+          .from('store_settings')
+          .upsert(settingsPayload, { onConflict: 'id' })
           .select('*')
           .single();
+
+        // Fallback gracefully if migration_v4 optional columns haven't been added yet
+        if (error && /column|schema cache/i.test(error.message || '')) {
+          delete settingsPayload.online_payment_enabled;
+          const retry = await db
+            .from('store_settings')
+            .upsert(settingsPayload, { onConflict: 'id' })
+            .select('*')
+            .single();
+          data = retry.data;
+          error = retry.error;
+        }
+
         if (error) return NextResponse.json({ error: error.message }, { status: 400 });
         revalidateStorefrontPages();
         return NextResponse.json({ settings: data });

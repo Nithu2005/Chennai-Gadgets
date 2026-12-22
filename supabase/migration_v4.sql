@@ -80,7 +80,7 @@ CREATE TABLE IF NOT EXISTS public.store_settings (
 );
 
 ALTER TABLE public.store_settings
-  ADD COLUMN IF NOT EXISTS online_payment_enabled BOOLEAN NOT NULL DEFAULT FALSE,
+  ADD COLUMN IF NOT EXISTS online_payment_enabled BOOLEAN NOT NULL DEFAULT TRUE,
   ADD COLUMN IF NOT EXISTS cod_enabled BOOLEAN NOT NULL DEFAULT TRUE,
   ADD COLUMN IF NOT EXISTS cod_max_order_value INTEGER NULL DEFAULT 5000 CHECK (cod_max_order_value IS NULL OR cod_max_order_value >= 0),
   ADD COLUMN IF NOT EXISTS notification_settings JSONB NOT NULL DEFAULT '{"email_enabled": true, "owner_emails": ["chennaigadgets4u@gmail.com"], "live_alerts_enabled": true, "push_enabled": true, "telegram_enabled": true}'::jsonb,
