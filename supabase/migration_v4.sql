@@ -246,6 +246,9 @@ CREATE POLICY "Owner can manage customers" ON public.customers FOR ALL TO authen
 
 -- 5. Sequential Order Numbers (CG-10001, CG-10002, ...) generated ONLY by Postgres
 CREATE SEQUENCE IF NOT EXISTS public.order_seq START 10001 INCREMENT 1;
+GRANT USAGE, SELECT, UPDATE ON SEQUENCE public.order_seq TO service_role;
+GRANT USAGE, SELECT ON SEQUENCE public.order_seq TO authenticated;
+GRANT USAGE, SELECT, UPDATE ON ALL SEQUENCES IN SCHEMA public TO service_role;
 
 CREATE OR REPLACE FUNCTION public.next_order_number()
 RETURNS TEXT
@@ -257,12 +260,12 @@ AS $$
 $$;
 
 REVOKE ALL ON FUNCTION public.next_order_number() FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION public.next_order_number() TO service_role;
+GRANT EXECUTE ON FUNCTION public.next_order_number() TO service_role, authenticated;
 
 -- 6. Orders Table (full checkout, Razorpay, COD, tracking, owner notes & notification locks)
 CREATE TABLE IF NOT EXISTS public.orders (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-  order_number TEXT UNIQUE NOT NULL DEFAULT ('CG-' || nextval('public.order_seq')::TEXT),
+  order_number TEXT UNIQUE NOT NULL DEFAULT public.next_order_number(),
   customer_id UUID NULL REFERENCES public.customers(id) ON DELETE SET NULL,
   user_id UUID NULL,
   customer_name TEXT NOT NULL,
@@ -304,7 +307,7 @@ CREATE TABLE IF NOT EXISTS public.orders (
 
 -- Safely upgrade existing orders table
 ALTER TABLE public.orders
-  ALTER COLUMN order_number SET DEFAULT ('CG-' || nextval('public.order_seq')::TEXT),
+  ALTER COLUMN order_number SET DEFAULT public.next_order_number(),
   ADD COLUMN IF NOT EXISTS house_street TEXT NOT NULL DEFAULT '',
   ADD COLUMN IF NOT EXISTS area_landmark TEXT NOT NULL DEFAULT '',
   ADD COLUMN IF NOT EXISTS discount_amount INTEGER NOT NULL DEFAULT 0,
