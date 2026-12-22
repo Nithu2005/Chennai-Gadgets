@@ -3,15 +3,17 @@
 import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { AlertCircle, CheckCircle2, Loader2, Package, Search, Truck } from 'lucide-react';
+import { EarnedCouponCard } from '@/components/EarnedCouponCard';
 import { StoreHeader } from '@/components/StoreHeader';
 import { TrustFooter } from '@/components/TrustFooter';
+import { useStoreSettings } from '@/context/StoreSettingsContext';
 import { formatINR } from '@/lib/format';
 import {
   isOnlinePaymentMethod,
   normalizeOrderStatus,
   ORDER_STATUS_LABELS,
 } from '@/lib/pricing';
-import type { OrderItemSnapshot, OrderStatus } from '@/types/store';
+import type { Coupon, OrderItemSnapshot, OrderStatus } from '@/types/store';
 
 interface TrackedOrder {
   order_number: string;
@@ -21,6 +23,8 @@ interface TrackedOrder {
   pincode: string;
   items: OrderItemSnapshot[];
   subtotal: number;
+  coupon_code?: string;
+  coupon_discount?: number;
   discount_amount?: number;
   prepaid_discount: number;
   delivery_charge?: number;
@@ -29,6 +33,7 @@ interface TrackedOrder {
   payment_method: string;
   payment_status: string;
   order_status: string;
+  courier_name?: string | null;
   tracking_number?: string | null;
   estimated_delivery_date?: string | null;
   created_at: string;
@@ -43,11 +48,13 @@ const STEPS: Exclude<OrderStatus, 'cancelled'>[] = [
 ];
 
 export default function TrackOrderPage() {
+  const settings = useStoreSettings();
   const [orderNumber, setOrderNumber] = useState('');
   const [phone, setPhone] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [order, setOrder] = useState<TrackedOrder | null>(null);
+  const [earnedCoupon, setEarnedCoupon] = useState<Coupon | null>(null);
 
   useEffect(() => {
     try {
@@ -63,6 +70,7 @@ export default function TrackOrderPage() {
     e.preventDefault();
     setError(null);
     setOrder(null);
+    setEarnedCoupon(null);
     setLoading(true);
     try {
       const res = await fetch('/api/orders/track', {
@@ -76,6 +84,7 @@ export default function TrackOrderPage() {
         return;
       }
       setOrder(data.order as TrackedOrder);
+      setEarnedCoupon((data.earnedCoupon as Coupon | null) ?? null);
     } catch {
       setError('Network error looking up order.');
     } finally {
@@ -229,6 +238,61 @@ export default function TrackOrderPage() {
                   </span>
                 </div>
               ))}
+              <div className="pt-2 border-t border-rg-border/70 space-y-1">
+                <div className="flex justify-between text-rg-muted-on-white">
+                  <span>Subtotal</span>
+                  <span>{formatINR(order.subtotal)}</span>
+                </div>
+                {order.prepaid_discount > 0 && (
+                  <div className="flex justify-between text-emerald-700 font-bold">
+                    <span>Prepaid Discount</span>
+                    <span>-{formatINR(order.prepaid_discount)}</span>
+                  </div>
+                )}
+                {(order.coupon_discount ?? 0) > 0 && (
+                  <div className="flex justify-between text-emerald-700 font-semibold">
+                    <span>Coupon{order.coupon_code ? ` (${order.coupon_code})` : ''}</span>
+                    <span>-{formatINR(order.coupon_discount ?? 0)}</span>
+                  </div>
+                )}
+                {(() => {
+                  const savedDelivery =
+                    order.delivery_charge ?? order.shipping_charge ?? 0;
+                  return (
+                    <div className="flex justify-between items-start gap-2 text-rg-muted-on-white">
+                      <span className="inline-flex items-center gap-1.5">
+                        <span>Shipping</span>
+                        {savedDelivery === 0 && (
+                          <span className="px-1.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-extrabold uppercase">
+                            FREE SHIPPING
+                          </span>
+                        )}
+                      </span>
+                      <span className="text-right">
+                        {savedDelivery === 0 ? (
+                          <span>
+                            <span className="text-emerald-700 font-extrabold">FREE</span>
+                            {settings.shipping_charge > 0 && (
+                              <span className="block text-[11px] text-emerald-700 font-semibold">
+                                You saved {formatINR(settings.shipping_charge)}
+                              </span>
+                            )}
+                          </span>
+                        ) : (
+                          <span>
+                            <span className="font-semibold text-rg-rosewood">
+                              {formatINR(savedDelivery)}
+                            </span>
+                            <span className="block text-[11px] text-rg-muted-on-white">
+                              Free on orders ₹{settings.free_shipping_limit} and above
+                            </span>
+                          </span>
+                        )}
+                      </span>
+                    </div>
+                  );
+                })()}
+              </div>
               <div className="flex justify-between font-extrabold text-rg-accent pt-2 border-t border-rg-border">
                 <span>
                   {isOnlinePaymentMethod(order.payment_method)
@@ -238,6 +302,8 @@ export default function TrackOrderPage() {
                 <span>{formatINR(order.total_amount)}</span>
               </div>
             </div>
+
+            {earnedCoupon && <EarnedCouponCard coupon={earnedCoupon} />}
           </div>
         )}
       </main>

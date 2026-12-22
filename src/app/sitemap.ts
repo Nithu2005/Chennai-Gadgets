@@ -26,11 +26,11 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     '/about',
     '/contact',
     '/faq',
-    '/policies/shipping',
-    '/policies/returns',
-    '/policies/cancellation',
-    '/policies/privacy',
-    '/policies/terms',
+    '/shipping-policy',
+    '/refund-and-return-policy',
+    '/cancellation-policy',
+    '/privacy-policy',
+    '/terms-and-conditions',
   ];
 
   const { products } = await fetchPublicProducts();

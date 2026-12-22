@@ -30,15 +30,50 @@ export interface Review {
   created_at: string;
 }
 
+export type CouponStatus =
+  | 'active'
+  | 'reserved'
+  | 'used'
+  | 'expired'
+  | 'voided'
+  | 'scheduled';
+
 export interface Coupon {
   id: string;
   code: string;
+  source_order_id?: string | null;
+  customer_phone?: string | null;
+  customer_name?: string | null;
   discount_type: 'percent' | 'flat';
   discount_value: number;
   min_order: number;
   max_discount: number | null;
+  status?: CouponStatus;
   is_active: boolean;
+  valid_from?: string | null;
   expires_at: string | null;
+  used_order_id?: string | null;
+  used_at?: string | null;
+  reserved_order_id?: string | null;
+  reserved_at?: string | null;
+  usage_limit?: number | null;
+  used_count?: number;
+  created_by?: 'auto' | 'owner';
+  created_at: string;
+}
+
+export interface MessageLogRecord {
+  id: string;
+  order_id: string | null;
+  coupon_id: string | null;
+  channel: 'whatsapp' | 'sms';
+  to_phone: string;
+  template: string;
+  status: 'queued' | 'sent' | 'delivered' | 'failed' | 'skipped';
+  provider_message_id: string;
+  error: string;
+  attempts: number;
+  next_retry_at?: string | null;
   created_at: string;
 }
 
@@ -62,6 +97,31 @@ export interface StorePolicies {
   faq?: string;
 }
 
+export interface NotificationSettings {
+  email_enabled: boolean;
+  owner_emails: string[];
+  live_alerts_enabled: boolean;
+  push_enabled: boolean;
+  telegram_enabled: boolean;
+}
+
+export type PostPurchaseActivationTiming = 'immediately' | 'after_delivery';
+
+export interface PostPurchaseCouponSettings {
+  enabled: boolean;
+  threshold: number;
+  discount_type: 'flat' | 'percent';
+  discount_value: number;
+  max_discount: number | null;
+  min_order: number;
+  validity_days: number;
+  activation_timing: PostPurchaseActivationTiming;
+  combine_with_prepaid: boolean;
+  whatsapp_enabled: boolean;
+  sms_enabled: boolean;
+  message_template: string;
+}
+
 export interface StoreSettings {
   id: number;
   announcements: string[];
@@ -70,6 +130,7 @@ export interface StoreSettings {
   prepaid_max_discount: number | null;
   shipping_charge: number;
   free_shipping_limit: number;
+  online_payment_enabled: boolean;
   cod_enabled: boolean;
   cod_max_order_value: number | null;
   whatsapp_number: string;
@@ -77,6 +138,8 @@ export interface StoreSettings {
   support_email: string;
   category_images: Partial<Record<DisplayCategory, string>>;
   policies: StorePolicies;
+  notification_settings?: NotificationSettings;
+  post_purchase_coupon_settings?: PostPurchaseCouponSettings;
 }
 
 export interface CustomerRecord {
@@ -91,6 +154,7 @@ export interface CustomerRecord {
   pincode: string;
   marketing_consent: boolean;
   consent_timestamp: string | null;
+  opted_out?: boolean;
   source: string;
   total_orders: number;
   total_spent: number;
@@ -126,6 +190,14 @@ export interface OrderItemSnapshot {
   category: string;
 }
 
+export interface OrderEventRecord {
+  id: string;
+  order_id: string;
+  event: string;
+  detail: string;
+  created_at: string;
+}
+
 export interface OrderRecord {
   id: string;
   order_number: string;
@@ -142,6 +214,7 @@ export interface OrderRecord {
   state: string;
   items: OrderItemSnapshot[];
   subtotal: number;
+  coupon_id?: string | null;
   coupon_code: string;
   coupon_discount: number;
   prepaid_discount: number;
@@ -155,9 +228,15 @@ export interface OrderRecord {
   order_status: OrderStatus | 'Placed' | 'Packed' | 'Shipped' | 'Delivered' | 'Cancelled';
   razorpay_order_id: string;
   razorpay_payment_id: string;
+  courier_name?: string | null;
   tracking_number?: string | null;
+  owner_notes?: string;
+  notified_at?: string | null;
+  seen_at?: string | null;
   estimated_delivery_date?: string | null;
   stock_deducted?: boolean;
   marketing_consent: boolean;
+  consent_messages?: boolean;
+  consent_at?: string | null;
   created_at: string;
 }

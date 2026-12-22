@@ -1,3 +1,6 @@
+'use client';
+
+import React, { useState } from 'react';
 import Image from 'next/image';
 import type { ProductCategory } from '@/types/product';
 
@@ -13,38 +16,66 @@ export const STOREFRONT_DISPLAY_CATEGORIES: readonly DisplayCategory[] = [
 ] as const;
 
 export const DEFAULT_CATEGORY_IMAGES: Record<DisplayCategory, string> = {
-  "Men's Watches": '/images/categories/men-watches.jpg',
-  "Women's Watches": '/images/categories/women-watches.jpg',
-  'Smart Watches': '/images/categories/smart-watches.jpg',
-  'Earbuds & Headphones': '/images/categories/earbuds-headphones.jpg',
-  Earbuds: '/images/categories/earbuds.jpg',
-  Headphones: '/images/categories/headphones.jpg',
-  Accessories: '/images/categories/accessories.jpg',
-  'Home Gadgets': '/images/categories/home-gadgets.jpg',
+  "Men's Watches": '/categories/men-watches.webp?v=4',
+  "Women's Watches": '/categories/women-watches.webp?v=4',
+  'Smart Watches': '/categories/smart-watches.webp?v=4',
+  'Earbuds & Headphones': '/categories/earbuds-headphones.webp?v=4',
+  Earbuds: '/categories/earbuds-headphones.webp?v=4',
+  Headphones: '/categories/earbuds-headphones.webp?v=4',
+  Accessories: '/categories/accessories.webp?v=4',
+  'Home Gadgets': '/categories/home-gadgets.webp?v=4',
+};
+
+const FALLBACK_CATEGORY_JPEG: Record<DisplayCategory, string> = {
+  "Men's Watches": '/categories/men-watches.jpg?v=4',
+  "Women's Watches": '/categories/women-watches.jpg?v=4',
+  'Smart Watches': '/categories/smart-watches.jpg?v=4',
+  'Earbuds & Headphones': '/categories/earbuds-headphones.jpg?v=4',
+  Earbuds: '/categories/earbuds-headphones.jpg?v=4',
+  Headphones: '/categories/earbuds-headphones.jpg?v=4',
+  Accessories: '/categories/accessories.jpg?v=4',
+  'Home Gadgets': '/categories/home-gadgets.jpg?v=4',
+};
+
+export const CATEGORY_ALT_TEXT: Record<DisplayCategory, string> = {
+  "Men's Watches": "Men's silver skeleton watch with blue dial",
+  "Women's Watches": "Women's slim rose gold analog watch with crystal dial",
+  'Smart Watches': 'Smartwatch with lit display screen and black strap',
+  'Earbuds & Headphones': 'Black over-ear headphones with black wireless earbuds case',
+  Earbuds: 'Wireless earbuds with charging case',
+  Headphones: 'Over-ear wireless headphones',
+  Accessories: 'Magnetic power bank, braided USB-C cable, and white wall charger',
+  'Home Gadgets': 'Warm globe bedside table lamp and beige smart speaker',
 };
 
 /**
- * Displays the category visual inside a prominent white circle:
- * - Mobile: 84px box (~78% of tile width) with 6px padding (~72px artwork, ~86%)
- * - Tablet (md): 96px box (~82px artwork)
- * - Desktop (lg): 112px box (~96px artwork)
+ * Displays the cropped 800x800 zoomed-in category product photo inside a 14px-radius square box:
+ * - Mobile (360px): ~100px square (full tile width minus 8px padding)
+ * - Tablet: ~130px square
+ * - Desktop: ~160px square
  */
 export function CategoryVisual({
   category,
   customImageUrl,
-  className = 'w-[84px] h-[84px] md:w-24 md:h-24 lg:w-28 lg:h-28',
-  variant = 'circle',
+  className = 'w-full md:max-w-[130px] lg:max-w-[160px] mx-auto aspect-square',
+  variant = 'square',
 }: {
   category: DisplayCategory;
   customImageUrl?: string;
   className?: string;
-  variant?: 'circle' | 'rounded';
+  variant?: 'square' | 'circle' | 'rounded';
 }) {
-  const imageSrc = customImageUrl?.trim() || DEFAULT_CATEGORY_IMAGES[category];
+  const primarySrc = customImageUrl?.trim() || DEFAULT_CATEGORY_IMAGES[category];
+  const [src, setSrc] = useState(primarySrc);
+
+  React.useEffect(() => {
+    setSrc(customImageUrl?.trim() || DEFAULT_CATEGORY_IMAGES[category]);
+  }, [customImageUrl, category]);
+
   const shapeClass =
     variant === 'circle'
-      ? 'rounded-full bg-white p-[5px] md:p-[7px] lg:p-2 border border-[#F0D5CB]/80 shadow-2xs'
-      : 'rounded-xl bg-white p-1.5 border border-rg-border shadow-2xs';
+      ? 'rounded-full bg-[#FDF3EE]'
+      : 'rounded-[14px] bg-[#FDF3EE]';
 
   return (
     <div
@@ -52,12 +83,16 @@ export function CategoryVisual({
     >
       <div className="relative w-full h-full">
         <Image
-          src={imageSrc}
-          alt={category}
+          src={src}
+          alt={CATEGORY_ALT_TEXT[category] || category}
           fill
           quality={90}
-          sizes="(max-width: 767px) 160px, (max-width: 1023px) 192px, 240px"
-          className="object-contain transition-transform duration-200 group-hover:scale-105"
+          sizes="(max-width: 767px) 104px, (max-width: 1023px) 130px, 160px"
+          onError={() => {
+            const fallback = FALLBACK_CATEGORY_JPEG[category];
+            if (src !== fallback) setSrc(fallback);
+          }}
+          className="object-cover transition-transform duration-200 group-hover:scale-105"
         />
       </div>
     </div>

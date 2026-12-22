@@ -2,9 +2,11 @@ import Image from 'next/image';
 import Link from 'next/link';
 import { cookies } from 'next/headers';
 import { CheckCircle2, MapPin, PackageCheck, Search, Truck } from 'lucide-react';
+import { EarnedCouponCard } from '@/components/EarnedCouponCard';
 import { StoreHeader } from '@/components/StoreHeader';
 import { TrustFooter } from '@/components/TrustFooter';
 import { getAuthenticatedOwner } from '@/lib/auth/owner';
+import { fetchOrderCouponSummary } from '@/lib/coupons/post-purchase';
 import { formatINR } from '@/lib/format';
 import {
   isOnlinePaymentMethod,
@@ -31,6 +33,7 @@ export async function OrderConfirmationView({
   const orderNumber = decodeURIComponent(orderNumberParam).toUpperCase();
 
   let order: {
+    id: string;
     order_number: string;
     customer_name: string;
     customer_phone: string;
@@ -40,6 +43,7 @@ export async function OrderConfirmationView({
     pincode: string;
     items: OrderItemSnapshot[];
     subtotal: number;
+    coupon_code?: string;
     prepaid_discount: number;
     coupon_discount: number;
     discount_amount: number;
@@ -55,15 +59,22 @@ export async function OrderConfirmationView({
     created_at: string;
   } | null = null;
 
+  let earnedCoupon: Awaited<ReturnType<typeof fetchOrderCouponSummary>>['earnedCoupon'] =
+    null;
+
   if (service) {
     const { data } = await service
       .from('orders')
       .select(
-        'order_number, customer_name, customer_phone, shipping_address, city, state, pincode, items, subtotal, prepaid_discount, coupon_discount, discount_amount, shipping_charge, delivery_charge, total_amount, total, payment_method, payment_status, order_status, estimated_delivery_date, tracking_number, created_at'
+        'id, order_number, customer_name, customer_phone, shipping_address, city, state, pincode, items, subtotal, coupon_code, prepaid_discount, coupon_discount, discount_amount, shipping_charge, delivery_charge, total_amount, total, payment_method, payment_status, order_status, estimated_delivery_date, tracking_number, created_at'
       )
       .eq('order_number', orderNumber)
       .maybeSingle();
     order = data;
+    if (order?.id) {
+      const couponSummary = await fetchOrderCouponSummary(service, order.id);
+      earnedCoupon = couponSummary.earnedCoupon;
+    }
   }
 
   const cookieVal = cookies().get('cg_order_receipt')?.value || '';
@@ -230,16 +241,57 @@ export async function OrderConfirmationView({
                       <span>Subtotal</span>
                       <span>{formatINR(order.subtotal)}</span>
                     </div>
-                    {totalSavings > 0 && (
+                    {order.prepaid_discount > 0 && (
                       <div className="flex justify-between text-emerald-700 font-bold">
-                        <span>Discount / Savings</span>
-                        <span>-{formatINR(totalSavings)}</span>
+                        <span>Prepaid Discount</span>
+                        <span>-{formatINR(order.prepaid_discount)}</span>
                       </div>
                     )}
-                    <div className="flex justify-between text-rg-muted-on-white">
-                      <span>Delivery</span>
-                      <span>
-                        {deliveryFee === 0 ? 'FREE' : formatINR(deliveryFee)}
+                    {order.coupon_discount > 0 && (
+                      <div className="flex justify-between text-emerald-700 font-semibold">
+                        <span>
+                          Coupon{order.coupon_code ? ` (${order.coupon_code})` : ''}
+                        </span>
+                        <span>-{formatINR(order.coupon_discount)}</span>
+                      </div>
+                    )}
+                    {order.prepaid_discount === 0 &&
+                      order.coupon_discount === 0 &&
+                      totalSavings > 0 && (
+                        <div className="flex justify-between text-emerald-700 font-bold">
+                          <span>Discount / Savings</span>
+                          <span>-{formatINR(totalSavings)}</span>
+                        </div>
+                      )}
+                    <div className="flex justify-between items-start gap-2 text-rg-muted-on-white">
+                      <span className="inline-flex items-center gap-1.5">
+                        <span>Shipping</span>
+                        {deliveryFee === 0 && (
+                          <span className="px-1.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-extrabold uppercase">
+                            FREE SHIPPING
+                          </span>
+                        )}
+                      </span>
+                      <span className="text-right">
+                        {deliveryFee === 0 ? (
+                          <span>
+                            <span className="text-emerald-700 font-extrabold">FREE</span>
+                            {settings.shipping_charge > 0 && (
+                              <span className="block text-[11px] text-emerald-700 font-semibold">
+                                You saved {formatINR(settings.shipping_charge)}
+                              </span>
+                            )}
+                          </span>
+                        ) : (
+                          <span>
+                            <span className="font-semibold text-rg-rosewood">
+                              {formatINR(deliveryFee)}
+                            </span>
+                            <span className="block text-[11px] text-rg-muted-on-white">
+                              Free on orders ₹{settings.free_shipping_limit} and above
+                            </span>
+                          </span>
+                        )}
                       </span>
                     </div>
                     <div className="flex justify-between font-extrabold text-base text-rg-accent pt-1.5 border-t border-rg-border/60">
@@ -249,6 +301,8 @@ export async function OrderConfirmationView({
                   </div>
                 </div>
               )}
+
+              {earnedCoupon && <EarnedCouponCard coupon={earnedCoupon} />}
             </>
           )}
 

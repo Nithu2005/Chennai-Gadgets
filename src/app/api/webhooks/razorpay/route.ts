@@ -1,5 +1,9 @@
 import { NextResponse } from 'next/server';
-import { sendOrderConfirmationEmails } from '@/lib/email';
+import {
+  dispatchBackgroundTask,
+  notifyOwnerForOrderOnce,
+  recordOrderEvent,
+} from '@/lib/notifications/owner';
 import {
   deductStockAtomically,
   recordCustomerOrderStats,
@@ -92,34 +96,39 @@ export async function POST(request: Request) {
       const items = Array.isArray(newlyPaid.items)
         ? (newlyPaid.items as OrderItemSnapshot[])
         : [];
+      await recordOrderEvent(
+        service,
+        newlyPaid.id,
+        'payment_paid',
+        `Verified via Razorpay webhook ${eventName} (${razorpayPaymentId || 'n/a'})`
+      );
       await deductStockAtomically(service, newlyPaid.id, items);
       await recordCustomerOrderStats(
         service,
         newlyPaid.customer_id,
         newlyPaid.total_amount
       );
-      await sendOrderConfirmationEmails({
-        orderNumber: newlyPaid.order_number,
-        customerName: newlyPaid.customer_name,
-        customerPhone: newlyPaid.customer_phone,
-        customerEmail: newlyPaid.customer_email,
-        shippingAddress: newlyPaid.shipping_address,
-        city: newlyPaid.city,
-        state: newlyPaid.state,
-        pincode: newlyPaid.pincode,
-        items,
-        subtotal: newlyPaid.subtotal,
-        discountAmount:
-          newlyPaid.discount_amount || newlyPaid.prepaid_discount || 0,
-        deliveryCharge:
-          newlyPaid.delivery_charge ?? newlyPaid.shipping_charge ?? 0,
-        totalAmount: newlyPaid.total_amount,
-        paymentMethod: 'online',
-        paymentStatus: 'paid',
-        estimatedDeliveryDate: newlyPaid.estimated_delivery_date,
-      });
+
+      const {
+        issuePostPurchaseCouponForOrder,
+        markCouponUsedAtomically,
+      } = await import('@/lib/coupons/post-purchase');
+
+      if (newlyPaid.coupon_id) {
+        await markCouponUsedAtomically(service, newlyPaid.coupon_id, newlyPaid.id);
+      }
+      await issuePostPurchaseCouponForOrder(newlyPaid.id);
+
       revalidateStorefrontPages(items.map((i) => i.product_id));
+    } else {
+      const { issuePostPurchaseCouponForOrder } = await import('@/lib/coupons/post-purchase');
+      await issuePostPurchaseCouponForOrder(order.id);
     }
+
+    // Atomic notified_at lock guarantees retried webhooks never double-notify
+    dispatchBackgroundTask(
+      notifyOwnerForOrderOnce(order.id, { trigger: `webhook:${eventName}` })
+    );
   } else if (eventName === 'payment.failed') {
     const { data: updatedFailed } = await service
       .from('orders')
@@ -133,12 +142,28 @@ export async function POST(request: Request) {
       .select('*')
       .maybeSingle();
 
+    if (updatedFailed) {
+      await recordOrderEvent(
+        service,
+        updatedFailed.id,
+        'payment_failed',
+        `Razorpay webhook reported payment.failed (${razorpayPaymentId || 'n/a'})`
+      );
+    }
+
     if (updatedFailed?.stock_deducted) {
       const items = Array.isArray(updatedFailed.items)
         ? (updatedFailed.items as OrderItemSnapshot[])
         : [];
       await restoreStockAtomically(service, updatedFailed.id, items);
     }
+
+    const {
+      releaseCouponForOrder,
+      voidEarnedCouponForOrder,
+    } = await import('@/lib/coupons/post-purchase');
+    await releaseCouponForOrder(service, order.id, 'Razorpay webhook payment.failed');
+    await voidEarnedCouponForOrder(service, order.id, 'Payment failed');
   }
 
   return NextResponse.json({ ok: true });

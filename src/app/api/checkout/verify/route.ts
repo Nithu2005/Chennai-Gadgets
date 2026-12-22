@@ -1,5 +1,9 @@
 import { NextResponse } from 'next/server';
-import { sendOrderConfirmationEmails } from '@/lib/email';
+import {
+  dispatchBackgroundTask,
+  notifyOwnerForOrderOnce,
+  recordOrderEvent,
+} from '@/lib/notifications/owner';
 import {
   deductStockAtomically,
   recordCustomerOrderStats,
@@ -82,7 +86,7 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: 'Order not found.' }, { status: 404 });
   }
 
-  // Atomic claim: only transition to 'paid' once even if verify + webhook race
+  // Atomic transition to 'paid' ONCE across concurrent verify + webhook callbacks
   const { data: newlyPaid } = await service
     .from('orders')
     .update({
@@ -102,10 +106,21 @@ export async function POST(request: Request) {
       ? (newlyPaid.items as OrderItemSnapshot[])
       : [];
 
+    await recordOrderEvent(
+      service,
+      newlyPaid.id,
+      'payment_paid',
+      `Verified via checkout callback (${razorpayPaymentId})`
+    );
+
     const stockRes = await deductStockAtomically(service, newlyPaid.id, items);
     if (!stockRes.ok) {
-      // Payment succeeded but stock exhausted at commit time -> alert owner immediately
-      console.error('[Stock warning after paid order]', newlyPaid.order_number, stockRes.error);
+      await recordOrderEvent(
+        service,
+        newlyPaid.id,
+        'stock_warning',
+        stockRes.error
+      );
     }
 
     await recordCustomerOrderStats(
@@ -114,29 +129,28 @@ export async function POST(request: Request) {
       newlyPaid.total_amount
     );
 
-    await sendOrderConfirmationEmails({
-      orderNumber: newlyPaid.order_number,
-      customerName: newlyPaid.customer_name,
-      customerPhone: newlyPaid.customer_phone,
-      customerEmail: newlyPaid.customer_email,
-      shippingAddress: newlyPaid.shipping_address,
-      city: newlyPaid.city,
-      state: newlyPaid.state,
-      pincode: newlyPaid.pincode,
-      items,
-      subtotal: newlyPaid.subtotal,
-      discountAmount:
-        newlyPaid.discount_amount || newlyPaid.prepaid_discount || 0,
-      deliveryCharge:
-        newlyPaid.delivery_charge ?? newlyPaid.shipping_charge ?? 0,
-      totalAmount: newlyPaid.total_amount,
-      paymentMethod: 'online',
-      paymentStatus: 'paid',
-      estimatedDeliveryDate: newlyPaid.estimated_delivery_date,
-    });
+    const {
+      issuePostPurchaseCouponForOrder,
+      markCouponUsedAtomically,
+    } = await import('@/lib/coupons/post-purchase');
+
+    if (newlyPaid.coupon_id) {
+      await markCouponUsedAtomically(service, newlyPaid.coupon_id, newlyPaid.id);
+    }
+
+    await issuePostPurchaseCouponForOrder(newlyPaid.id);
 
     revalidateStorefrontPages(items.map((i) => i.product_id));
+  } else {
+    // Ensure post-purchase coupon exists idempotently even if webhook raced ahead
+    const { issuePostPurchaseCouponForOrder } = await import('@/lib/coupons/post-purchase');
+    await issuePostPurchaseCouponForOrder(order.id);
   }
+
+  // Idempotent owner notification (never blocks customer receipt & never fires twice)
+  dispatchBackgroundTask(
+    notifyOwnerForOrderOnce(order.id, { trigger: 'checkout_verify' })
+  );
 
   const receiptToken = createOrderReceiptToken(order.order_number);
   const res = NextResponse.json({

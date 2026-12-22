@@ -3,6 +3,7 @@ import { AdminDashboardClient } from '@/components/AdminDashboardClient';
 import { getAuthenticatedOwner } from '@/lib/auth/owner';
 import { DEFAULT_STORE_SETTINGS } from '@/lib/pricing';
 import { DEFAULT_HERO_BANNERS } from '@/lib/store-data';
+import { attachVideosToProducts } from '@/lib/supabase/product-write';
 import { createServerSupabaseClient } from '@/lib/supabase/server';
 import { normalizeProductRow } from '@/lib/validation/product';
 import type {
@@ -45,9 +46,10 @@ export default async function AdminPage() {
     supabase.from('store_settings').select('*').eq('id', 1).maybeSingle(),
   ]);
 
-  const products = (productsRes.data ?? []).map((row) =>
+  const rawProducts = (productsRes.data ?? []).map((row) =>
     normalizeProductRow(row as Record<string, unknown>)
   );
+  const products = await attachVideosToProducts(supabase, rawProducts);
 
   return (
     <AdminDashboardClient

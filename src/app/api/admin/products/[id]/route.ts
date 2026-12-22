@@ -1,9 +1,18 @@
 import { NextResponse } from 'next/server';
 import { requireOwnerSession } from '@/lib/auth/owner';
 import { revalidateStorefrontPages } from '@/lib/revalidate-store';
-import { saveProductRowWithFallback } from '@/lib/supabase/product-write';
-import { deleteUnusedProductImages } from '@/lib/supabase/storage';
+import {
+  saveProductRowWithFallback,
+  syncProductVideos,
+  verifyUploadedVideoFiles,
+} from '@/lib/supabase/product-write';
+import { createServiceRoleClient } from '@/lib/supabase/server';
+import {
+  deleteUnusedProductImages,
+  deleteUnusedProductVideos,
+} from '@/lib/supabase/storage';
 import { normalizeProductRow, validateProductPayload } from '@/lib/validation/product';
+import type { ProductVideo } from '@/types/product';
 
 const UUID_REGEX =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -59,9 +68,39 @@ export async function PATCH(
     });
   }
 
-  const parsed = validateProductPayload(body);
+  const db = createServiceRoleClient() ?? auth.supabase;
+
+  let previousVideos: ProductVideo[] = [];
+  const hasVideosField = (body as Record<string, unknown>).videos !== undefined;
+  if (hasVideosField) {
+    try {
+      const { data: prevVidRows } = await db
+        .from('product_videos')
+        .select('*')
+        .eq('product_id', id);
+      previousVideos = (prevVidRows ?? []) as ProductVideo[];
+    } catch {
+      previousVideos = [];
+    }
+  }
+
+  const existingUploadPaths = new Set(
+    previousVideos
+      .filter((v) => (!v.provider || v.provider === 'upload') && Boolean(v.storage_path))
+      .map((v) => String(v.storage_path))
+  );
+
+  const parsed = validateProductPayload(body, { existingUploadPaths });
   if (!parsed.ok) {
     return NextResponse.json({ error: parsed.error }, { status: 400 });
+  }
+
+  const nextVideos = parsed.data.videos ?? [];
+  if (nextVideos.length > 0) {
+    const check = await verifyUploadedVideoFiles(db, nextVideos);
+    if (!check.ok) {
+      return NextResponse.json({ error: check.error }, { status: 400 });
+    }
   }
 
   const { data: existingRow } = await auth.supabase
@@ -94,13 +133,46 @@ export async function PATCH(
   const nextImageSet = new Set(parsed.data.images);
   const removedImages = previousImages.filter((url) => !nextImageSet.has(url));
   if (removedImages.length > 0) {
-    await deleteUnusedProductImages(auth.supabase, removedImages);
+    await deleteUnusedProductImages(db, removedImages);
+  }
+
+  const product = normalizeProductRow(data as Record<string, unknown>);
+  if (hasVideosField) {
+    const syncRes = await syncProductVideos(db, id, nextVideos);
+    if (syncRes.error) {
+      return NextResponse.json({ error: syncRes.error }, { status: 400 });
+    }
+    product.videos = syncRes.saved;
+
+    const nextPaths = new Set(
+      nextVideos.map((v) => v.storage_path).filter((p): p is string => Boolean(p))
+    );
+    const nextPosters = new Set(
+      nextVideos.map((v) => v.poster_url).filter(Boolean)
+    );
+    const removedVideos = previousVideos.filter(
+      (v) =>
+        (v.storage_path && !nextPaths.has(v.storage_path)) ||
+        (v.poster_url && !nextPosters.has(v.poster_url))
+    );
+    if (removedVideos.length > 0) {
+      await deleteUnusedProductVideos(db, removedVideos);
+    }
+  } else {
+    try {
+      const { data: vidRows } = await db
+        .from('product_videos')
+        .select('*')
+        .eq('product_id', id)
+        .order('position', { ascending: true });
+      product.videos = (vidRows ?? []) as ProductVideo[];
+    } catch {
+      product.videos = [];
+    }
   }
 
   revalidateStorefrontPages([id]);
-  return NextResponse.json({
-    product: normalizeProductRow(data as Record<string, unknown>),
-  });
+  return NextResponse.json({ product });
 }
 
 export async function DELETE(
@@ -113,6 +185,18 @@ export async function DELETE(
   const { id } = context.params;
   if (!UUID_REGEX.test(id)) {
     return NextResponse.json({ error: 'Invalid product ID.' }, { status: 400 });
+  }
+
+  const db = createServiceRoleClient() ?? auth.supabase;
+  let productVideosToDelete: ProductVideo[] = [];
+  try {
+    const { data: vidRows } = await db
+      .from('product_videos')
+      .select('*')
+      .eq('product_id', id);
+    productVideosToDelete = (vidRows ?? []) as ProductVideo[];
+  } catch {
+    productVideosToDelete = [];
   }
 
   const { data, error } = await auth.supabase
@@ -137,7 +221,11 @@ export async function DELETE(
     data as Record<string, unknown>
   ).images;
   if (deletedProductImages.length > 0) {
-    await deleteUnusedProductImages(auth.supabase, deletedProductImages);
+    await deleteUnusedProductImages(db, deletedProductImages);
+  }
+
+  if (productVideosToDelete.length > 0) {
+    await deleteUnusedProductVideos(db, productVideosToDelete);
   }
 
   revalidateStorefrontPages([id]);

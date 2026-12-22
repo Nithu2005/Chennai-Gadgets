@@ -97,6 +97,12 @@ export function TrustFooter({ settings }: TrustFooterProps) {
                 {email}
               </a>
             </div>
+            <p className="flex items-center gap-2 text-xs text-white/95 font-semibold pt-0.5">
+              <Truck className="w-4 h-4 shrink-0 text-rg-footer-link" />
+              <span>
+                Free shipping on orders ₹{settings?.free_shipping_limit ?? 599} and above
+              </span>
+            </p>
           </div>
         </div>
 
@@ -117,17 +123,17 @@ export function TrustFooter({ settings }: TrustFooterProps) {
 
         <div>
           <h3 className="text-sm font-extrabold uppercase tracking-wider text-white mb-3">
-            Customer Care &amp; Policies
+            Company and Policies
           </h3>
           <ul className="space-y-2 text-xs text-rg-footer-link">
-            <li><Link href="/track-order" className="hover:text-white">Track Your Order</Link></li>
             <li><Link href="/about" className="hover:text-white">About Us</Link></li>
             <li><Link href="/contact" className="hover:text-white">Contact Us</Link></li>
-            <li><Link href="/policies/shipping" className="hover:text-white">Shipping Policy</Link></li>
-            <li><Link href="/policies/returns" className="hover:text-white">Return &amp; Refund Policy</Link></li>
-            <li><Link href="/policies/cancellation" className="hover:text-white">Cancellation Policy</Link></li>
-            <li><Link href="/policies/privacy" className="hover:text-white">Privacy Policy</Link></li>
-            <li><Link href="/policies/terms" className="hover:text-white">Terms &amp; Conditions</Link></li>
+            <li><Link href="/track-order" className="hover:text-white">Track Order</Link></li>
+            <li><Link href="/shipping-policy" className="hover:text-white">Shipping Policy</Link></li>
+            <li><Link href="/refund-and-return-policy" className="hover:text-white">Refund &amp; Return Policy</Link></li>
+            <li><Link href="/cancellation-policy" className="hover:text-white">Cancellation Policy</Link></li>
+            <li><Link href="/privacy-policy" className="hover:text-white">Privacy Policy</Link></li>
+            <li><Link href="/terms-and-conditions" className="hover:text-white">Terms &amp; Conditions</Link></li>
             <li><Link href="/faq" className="hover:text-white">FAQ</Link></li>
           </ul>
         </div>
@@ -162,25 +168,19 @@ export function TrustFooter({ settings }: TrustFooterProps) {
           </div>
 
           <div>
-            <p className="text-xs font-bold text-white mb-2">Accepted Payments</p>
-            <div className="flex flex-wrap gap-1.5 text-[10px] font-extrabold">
-              {['UPI', 'VISA', 'Mastercard', 'RuPay', 'Razorpay', 'Cash on Delivery'].map(
-                (badge) => (
-                  <span
-                    key={badge}
-                    className="px-2.5 py-1 rounded-md bg-white text-rg-rosewood"
-                  >
-                    {badge}
-                  </span>
-                )
-              )}
-            </div>
+            <p className="text-xs font-bold text-white mb-1.5">Accepted Payments</p>
+            <p className="text-xs text-rg-footer-link leading-relaxed">
+              We accept UPI, Visa, Mastercard, RuPay, Netbanking, Wallets and Cash on Delivery.
+            </p>
+            <p className="text-[11px] font-semibold text-white/90 mt-1.5">
+              Secure payments powered by Razorpay
+            </p>
           </div>
         </div>
       </div>
 
       <div className="border-t border-rg-footer-link/25 py-3.5 px-4 text-center text-[11px] text-rg-footer-link">
-        © {new Date().getFullYear()} {SITE_CONFIG.name} · {SITE_CONFIG.tagline}
+        © {new Date().getFullYear()} {SITE_CONFIG.name}. All rights reserved.
       </div>
     </footer>
   );

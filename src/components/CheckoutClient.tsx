@@ -18,6 +18,10 @@ import {
   Tag,
   Truck,
 } from 'lucide-react';
+import {
+  ShippingCostDisplay,
+  ShippingProgressBar,
+} from '@/components/ShippingProgressBar';
 import { StoreHeader } from '@/components/StoreHeader';
 import { TrustFooter } from '@/components/TrustFooter';
 import { useCart } from '@/context/CartContext';
@@ -96,7 +100,10 @@ export function CheckoutClient({
     estimatedDeliveryDate?: string;
   } | null>(null);
 
-  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('online');
+  const onlineEnabled = Boolean(settings.online_payment_enabled);
+  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>(
+    onlineEnabled ? 'online' : 'cod'
+  );
   const [couponCode, setCouponCode] = useState('');
   const [appliedCoupon, setAppliedCoupon] = useState<Coupon | null>(null);
   const [couponFeedback, setCouponFeedback] = useState<string | null>(null);
@@ -212,10 +219,12 @@ export function CheckoutClient({
   }, [settings, pincodeStatus, pincode, codTotals.total]);
 
   useEffect(() => {
-    if (paymentMethod === 'cod' && codDisabledReason) {
+    if (!onlineEnabled && paymentMethod === 'online') {
+      setPaymentMethod('cod');
+    } else if (onlineEnabled && paymentMethod === 'cod' && codDisabledReason) {
       setPaymentMethod('online');
     }
-  }, [paymentMethod, codDisabledReason]);
+  }, [onlineEnabled, paymentMethod, codDisabledReason]);
 
   const saveDeviceProfile = () => {
     try {
@@ -278,6 +287,7 @@ export function CheckoutClient({
     couponCode: appliedCoupon?.code || '',
     paymentMethod: method,
     marketingConsent,
+    consentMessages: marketingConsent,
     userId,
     expectedTotal: expected,
     items: activeItems.map((i) => ({
@@ -482,10 +492,23 @@ export function CheckoutClient({
 
   const handleApplyCoupon = async () => {
     setCouponFeedback(null);
+    const cleanPhone = phone.replace(/\D/g, '').slice(-10);
+    const preCoupon = calculateOrderTotals({
+      items: activeItems,
+      coupon: null,
+      settings,
+      paymentMethod,
+    });
     const res = await fetch('/api/coupons/validate', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ code: couponCode, subtotal: totals.subtotal }),
+      body: JSON.stringify({
+        code: couponCode,
+        phone: cleanPhone,
+        requirePhoneMatch: Boolean(cleanPhone),
+        subtotal: preCoupon.productSubtotalAfterDiscounts,
+        isOnline: paymentMethod === 'online',
+      }),
     });
     const data = await res.json();
     if (!res.ok) {
@@ -494,7 +517,17 @@ export function CheckoutClient({
       return;
     }
     setAppliedCoupon(data.coupon as Coupon);
-    setCouponFeedback(`Coupon ${data.coupon.code} applied!`);
+    setCouponFeedback(
+      data.notice
+        ? `Coupon ${data.coupon.code} applied! (${data.notice})`
+        : `Coupon ${data.coupon.code} applied!`
+    );
+  };
+
+  const handleRemoveCoupon = () => {
+    setAppliedCoupon(null);
+    setCouponCode('');
+    setCouponFeedback(null);
   };
 
   const readyToRender = isBuyNowMode || isHydrated;
@@ -775,7 +808,12 @@ export function CheckoutClient({
                     className="mt-0.5 rounded border-rg-border accent-rg-accent"
                   />
                   <span>
-                    Send me offers on WhatsApp (optional — you can opt out anytime).
+                    <strong className="text-rg-rosewood">
+                      Send my order updates and coupon on WhatsApp and SMS
+                    </strong>
+                    <span className="block text-[11px] text-rg-muted mt-0.5">
+                      Optional. You can reply STOP at any time to opt out.
+                    </span>
                   </span>
                 </label>
               </section>
@@ -786,56 +824,58 @@ export function CheckoutClient({
                   2. Payment Method
                 </h2>
 
-                {/* Online Option (Default) */}
-                <label
-                  className={`flex items-start gap-3 rounded-2xl border-2 p-4 cursor-pointer transition-colors ${
-                    paymentMethod === 'online'
-                      ? 'border-emerald-600 bg-emerald-50/50'
-                      : 'border-rg-border hover:border-rg-accent/60'
-                  }`}
-                >
-                  <input
-                    type="radio"
-                    name="paymentMethod"
-                    checked={paymentMethod === 'online'}
-                    onChange={() => setPaymentMethod('online')}
-                    className="mt-1 accent-emerald-600"
-                  />
-                  <div className="flex-1 min-w-0 space-y-1.5">
-                    <div className="flex items-center justify-between gap-2 flex-wrap">
-                      <div className="flex items-center gap-2 flex-wrap">
-                        <span className="text-sm font-extrabold text-rg-rosewood">
-                          Pay Online (UPI, Cards, Netbanking, Wallets)
-                        </span>
-                        {settings.prepaid_discount_percent > 0 && (
-                          <span className="px-2 py-0.5 rounded-full bg-emerald-600 text-white text-[10px] font-extrabold">
-                            {settings.prepaid_discount_percent}% OFF
+                {/* Online Option (Shown only when Online payment is enabled in Admin Settings) */}
+                {onlineEnabled && (
+                  <label
+                    className={`flex items-start gap-3 rounded-2xl border-2 p-4 cursor-pointer transition-colors ${
+                      paymentMethod === 'online'
+                        ? 'border-emerald-600 bg-emerald-50/50'
+                        : 'border-rg-border hover:border-rg-accent/60'
+                    }`}
+                  >
+                    <input
+                      type="radio"
+                      name="paymentMethod"
+                      checked={paymentMethod === 'online'}
+                      onChange={() => setPaymentMethod('online')}
+                      className="mt-1 accent-emerald-600"
+                    />
+                    <div className="flex-1 min-w-0 space-y-1.5">
+                      <div className="flex items-center justify-between gap-2 flex-wrap">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <span className="text-sm font-extrabold text-rg-rosewood">
+                            Pay Online (UPI, Cards, Netbanking, Wallets)
                           </span>
-                        )}
-                      </div>
-                      <span className="text-base font-extrabold text-emerald-700">
-                        {formatINR(onlineTotals.total)}
-                      </span>
-                    </div>
-
-                    {onlineTotals.prepaidDiscount > 0 && (
-                      <p className="text-xs font-bold text-emerald-700">
-                        You save {formatINR(onlineTotals.prepaidDiscount)} with online payment!
-                      </p>
-                    )}
-
-                    <div className="flex flex-wrap gap-1.5 pt-0.5">
-                      {['UPI', 'VISA', 'Mastercard', 'RuPay', 'Razorpay'].map((badge) => (
-                        <span
-                          key={badge}
-                          className="px-2 py-0.5 rounded bg-white border border-rg-border text-[10px] font-bold text-rg-rosewood"
-                        >
-                          {badge}
+                          {settings.prepaid_discount_percent > 0 && (
+                            <span className="px-2 py-0.5 rounded-full bg-emerald-600 text-white text-[10px] font-extrabold">
+                              {settings.prepaid_discount_percent}% OFF
+                            </span>
+                          )}
+                        </div>
+                        <span className="text-base font-extrabold text-emerald-700">
+                          {formatINR(onlineTotals.total)}
                         </span>
-                      ))}
+                      </div>
+
+                      {onlineTotals.prepaidDiscount > 0 && (
+                        <p className="text-xs font-bold text-emerald-700">
+                          You save {formatINR(onlineTotals.prepaidDiscount)} with online payment!
+                        </p>
+                      )}
+
+                      <div className="flex flex-wrap gap-1.5 pt-0.5">
+                        {['UPI', 'VISA', 'Mastercard', 'RuPay', 'Razorpay'].map((badge) => (
+                          <span
+                            key={badge}
+                            className="px-2 py-0.5 rounded bg-white border border-rg-border text-[10px] font-bold text-rg-rosewood"
+                          >
+                            {badge}
+                          </span>
+                        ))}
+                      </div>
                     </div>
-                  </div>
-                </label>
+                  </label>
+                )}
 
                 {/* Cash on Delivery Option */}
                 <label
@@ -867,9 +907,11 @@ export function CheckoutClient({
                     <p className="text-xs text-rg-muted-on-white">
                       {codDisabledReason
                         ? codDisabledReason
-                        : `Pay in cash when your order arrives. Save ${settings.prepaid_discount_percent}% (${formatINR(
-                            onlineTotals.prepaidDiscount
-                          )}) by paying online.`}
+                        : onlineEnabled && onlineTotals.prepaidDiscount > 0
+                          ? `Pay in cash when your order arrives. Save ${settings.prepaid_discount_percent}% (${formatINR(
+                              onlineTotals.prepaidDiscount
+                            )}) by paying online.`
+                          : 'Pay in cash when your order is delivered to your address.'}
                     </p>
                   </div>
                 </label>
@@ -969,25 +1011,48 @@ export function CheckoutClient({
                 })}
               </div>
 
-              {/* Coupon */}
-              <div className="flex gap-2 pt-2 border-t border-rg-border">
-                <div className="relative flex-1">
-                  <Tag className="w-3.5 h-3.5 text-rg-muted-on-white absolute left-3 top-1/2 -translate-y-1/2" />
-                  <input
-                    type="text"
-                    value={couponCode}
-                    onChange={(e) => setCouponCode(e.target.value.toUpperCase())}
-                    placeholder="Coupon code"
-                    className="w-full pl-8 pr-3 py-2 rounded-xl border border-rg-border bg-rg-blush/50 text-xs text-rg-rosewood uppercase"
-                  />
+              {/* Shipping Progress Bar */}
+              <ShippingProgressBar
+                productSubtotalAfterDiscounts={totals.productSubtotalAfterDiscounts}
+                freeShippingLimit={totals.freeShippingLimit}
+                shippingCharge={totals.shippingCharge}
+                amountForFreeShipping={totals.amountForFreeShipping}
+              />
+
+              {/* Have a coupon? */}
+              <div className="space-y-1.5 pt-2 border-t border-rg-border">
+                <label className="block text-xs font-bold text-rg-rosewood">
+                  Have a coupon?
+                </label>
+                <div className="flex gap-2">
+                  <div className="relative flex-1">
+                    <Tag className="w-3.5 h-3.5 text-rg-muted-on-white absolute left-3 top-1/2 -translate-y-1/2" />
+                    <input
+                      type="text"
+                      value={couponCode}
+                      onChange={(e) => setCouponCode(e.target.value.toUpperCase())}
+                      placeholder="Enter coupon code"
+                      className="w-full pl-8 pr-3 py-2 rounded-xl border border-rg-border bg-rg-blush/50 text-xs text-rg-rosewood uppercase"
+                    />
+                  </div>
+                  {appliedCoupon ? (
+                    <button
+                      type="button"
+                      onClick={handleRemoveCoupon}
+                      className="px-3.5 py-2 rounded-xl border border-red-200 bg-red-50 text-red-700 text-xs font-bold hover:underline"
+                    >
+                      Remove
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={handleApplyCoupon}
+                      className="px-4 py-2 rounded-xl bg-rg-primary hover:bg-rg-primary-hover text-white text-xs font-bold"
+                    >
+                      Apply
+                    </button>
+                  )}
                 </div>
-                <button
-                  type="button"
-                  onClick={handleApplyCoupon}
-                  className="px-4 py-2 rounded-xl bg-rg-primary hover:bg-rg-primary-hover text-white text-xs font-bold"
-                >
-                  Apply
-                </button>
               </div>
               {couponFeedback && (
                 <p
@@ -1002,30 +1067,27 @@ export function CheckoutClient({
               {/* Dual Totals Comparison */}
               <div className="space-y-2 text-sm border-t border-b border-rg-border py-3">
                 <div className="flex justify-between text-rg-muted-on-white">
-                  <span>COD Subtotal</span>
+                  <span>Subtotal</span>
                   <span>{formatINR(totals.subtotal)}</span>
                 </div>
-                {totals.couponDiscount > 0 && (
-                  <div className="flex justify-between text-emerald-700 font-semibold">
-                    <span>Coupon Discount</span>
-                    <span>-{formatINR(totals.couponDiscount)}</span>
-                  </div>
-                )}
                 {totals.prepaidDiscount > 0 && (
                   <div className="flex justify-between text-emerald-700 font-bold">
-                    <span>Online Prepaid Discount ({settings.prepaid_discount_percent}%)</span>
+                    <span>Prepaid Discount ({settings.prepaid_discount_percent}%)</span>
                     <span>-{formatINR(totals.prepaidDiscount)}</span>
                   </div>
                 )}
+                {totals.couponDiscount > 0 && (
+                  <div className="flex justify-between text-emerald-700 font-semibold">
+                    <span>Coupon ({appliedCoupon?.code})</span>
+                    <span>-{formatINR(totals.couponDiscount)}</span>
+                  </div>
+                )}
                 <div className="flex justify-between text-rg-muted-on-white">
-                  <span>Delivery Charge</span>
-                  <span>
-                    {totals.deliveryCharge === 0 ? (
-                      <span className="text-emerald-700 font-bold">FREE</span>
-                    ) : (
-                      formatINR(totals.deliveryCharge)
-                    )}
-                  </span>
+                  <span>Shipping</span>
+                  <ShippingCostDisplay
+                    configuredShippingCharge={settings.shipping_charge}
+                    appliedShippingCharge={totals.shippingCharge}
+                  />
                 </div>
               </div>
 
@@ -1064,9 +1126,25 @@ export function CheckoutClient({
                 </span>
               </button>
 
+              <p className="text-[11px] text-center text-rg-muted-on-white leading-relaxed">
+                By placing the order you agree to our{' '}
+                <Link href="/terms-and-conditions" className="text-rg-accent font-semibold hover:underline">
+                  Terms
+                </Link>
+                ,{' '}
+                <Link href="/privacy-policy" className="text-rg-accent font-semibold hover:underline">
+                  Privacy Policy
+                </Link>
+                , and{' '}
+                <Link href="/refund-and-return-policy" className="text-rg-accent font-semibold hover:underline">
+                  Refund Policy
+                </Link>
+                .
+              </p>
+
               <p className="flex items-center justify-center gap-1.5 text-[11px] text-rg-muted-on-white">
                 <Lock className="w-3.5 h-3.5 text-emerald-600" />
-                <span>256-bit SSL encrypted · Verified Razorpay &amp; Store Checkout</span>
+                <span>256-bit SSL encrypted checkout · Secure payments powered by Razorpay</span>
               </p>
             </aside>
           </form>

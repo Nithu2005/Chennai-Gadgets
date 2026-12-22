@@ -1,14 +1,27 @@
 import crypto from 'node:crypto';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
+  escapeHtml,
+  formatISTDateTime,
+} from '@/lib/email';
+import {
   calculateDualPricing,
   calculateOrderTotals,
   calculatePrepaidUnitPricePaise,
   DEFAULT_STORE_SETTINGS,
 } from '@/lib/pricing';
-import { validateCheckoutInput } from '@/lib/orders/server';
+import { enforceTrackRateLimit, validateCheckoutInput } from '@/lib/orders/server';
 import { verifyRazorpayWebhookSignature } from '@/lib/razorpay';
 import { GET as getAdminOrders, PATCH as patchAdminOrder } from '@/app/api/admin/orders/route';
+import {
+  GET as getAdminOrderDetail,
+  PATCH as patchAdminOrderDetail,
+} from '@/app/api/admin/orders/[id]/route';
+import {
+  GET as getPushSubs,
+  POST as savePushSub,
+  PUT as sendTestPush,
+} from '@/app/api/admin/push-subscriptions/route';
 import { POST as verifyPaymentRoute } from '@/app/api/checkout/verify/route';
 import { POST as razorpayWebhookRoute } from '@/app/api/webhooks/razorpay/route';
 import type { Product } from '@/types/product';
@@ -221,5 +234,58 @@ describe('Checkout validation, Razorpay webhook & Admin Orders security', () => 
       })
     );
     expect(patchRes.status).toBe(401);
+
+    const detailGet = await getAdminOrderDetail(
+      new Request('http://localhost/api/admin/orders/order-1'),
+      { params: { id: 'order-1' } }
+    );
+    expect(detailGet.status).toBe(401);
+
+    const detailPatch = await patchAdminOrderDetail(
+      new Request('http://localhost/api/admin/orders/order-1', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ order_status: 'packed' }),
+      }),
+      { params: { id: 'order-1' } }
+    );
+    expect(detailPatch.status).toBe(401);
+
+    expect((await getPushSubs()).status).toBe(401);
+    expect(
+      (
+        await savePushSub(
+          new Request('http://localhost/api/admin/push-subscriptions', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ endpoint: 'https://push.example/1' }),
+          })
+        )
+      ).status
+    ).toBe(401);
+    expect((await sendTestPush()).status).toBe(401);
+  });
+
+  it('escapes HTML safely in email templates and formats IST timestamps', () => {
+    const escaped = escapeHtml('<script>alert("xss")</script>');
+    expect(escaped).not.toContain('<script>');
+    expect(escaped).toContain('&lt;script&gt;');
+    expect(formatISTDateTime('2026-12-20T05:00:00Z')).toContain('IST');
+  });
+
+  it('rate-limits excessive order tracking attempts safely', async () => {
+    const orderNum = `CG-${Date.now()}`;
+    for (let i = 0; i < 15; i += 1) {
+      const okRes = await enforceTrackRateLimit({
+        ip: '198.51.100.25',
+        orderNumber: orderNum,
+      });
+      expect(okRes.ok).toBe(true);
+    }
+    const blocked = await enforceTrackRateLimit({
+      ip: '198.51.100.25',
+      orderNumber: orderNum,
+    });
+    expect(blocked.ok).toBe(false);
   });
 });

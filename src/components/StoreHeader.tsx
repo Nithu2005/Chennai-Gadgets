@@ -38,7 +38,7 @@ const MEGA_MENU_ITEMS = [
     href: '/men-watches',
     subLinks: [
       { label: "Men's Watches", href: '/men-watches', desc: 'Digital & Analog Men Watches' },
-      { label: 'All Watches', href: '/watches', desc: "Shop Both Men's & Women's Watches" },
+      { label: 'All Watches', href: '/watches', desc: "Shop Men's, Women's & Smart Watches" },
     ],
   },
   {
@@ -46,7 +46,7 @@ const MEGA_MENU_ITEMS = [
     href: '/women-watches',
     subLinks: [
       { label: "Women's Watches", href: '/women-watches', desc: 'Rose Gold & Vintage Styles' },
-      { label: 'All Watches', href: '/watches', desc: "Shop Both Men's & Women's Watches" },
+      { label: 'All Watches', href: '/watches', desc: "Shop Men's, Women's & Smart Watches" },
     ],
   },
   {
@@ -54,6 +54,7 @@ const MEGA_MENU_ITEMS = [
     href: '/smart-watches',
     subLinks: [
       { label: 'AMOLED Smart Watches', href: '/smart-watches', desc: 'Fitness & Bluetooth Calling' },
+      { label: 'All Watches', href: '/watches', desc: "Shop Men's, Women's & Smart Watches" },
     ],
   },
   {
@@ -342,6 +343,9 @@ export function StoreHeader({
               <Link href="/track-order" className="hover:text-rg-accent">
                 Track Order
               </Link>
+              <Link href="/contact" className="hover:text-rg-accent">
+                Contact
+              </Link>
             </div>
           </div>
         </nav>
@@ -499,6 +503,33 @@ export function StoreHeader({
                     { label: 'Earbuds & Headphones', href: '/earbuds-headphones' },
                     { label: 'Accessories', href: '/accessories' },
                     { label: 'Home Gadgets', href: '/home-gadgets' },
+                  ].map((item) => (
+                    <Link
+                      key={item.href}
+                      href={item.href}
+                      onClick={() => setMenuOpen(false)}
+                      className="block px-3.5 py-2 rounded-xl text-sm font-medium text-rg-rosewood hover:bg-rg-tile"
+                    >
+                      {item.label}
+                    </Link>
+                  ))}
+                </div>
+              </div>
+
+              <div className="mt-5">
+                <p className="px-3.5 text-xs font-bold uppercase tracking-wider text-rg-muted mb-2">
+                  Company and Policies
+                </p>
+                <div className="space-y-1">
+                  {[
+                    { label: 'About Us', href: '/about' },
+                    { label: 'Contact Us', href: '/contact' },
+                    { label: 'Shipping Policy', href: '/shipping-policy' },
+                    { label: 'Refund & Return Policy', href: '/refund-and-return-policy' },
+                    { label: 'Cancellation Policy', href: '/cancellation-policy' },
+                    { label: 'Privacy Policy', href: '/privacy-policy' },
+                    { label: 'Terms & Conditions', href: '/terms-and-conditions' },
+                    { label: 'FAQ', href: '/faq' },
                   ].map((item) => (
                     <Link
                       key={item.href}

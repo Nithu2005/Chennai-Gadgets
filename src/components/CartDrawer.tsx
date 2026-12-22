@@ -4,6 +4,10 @@ import Image from 'next/image';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { Bookmark, CreditCard, Minus, Plus, ShoppingBag, Trash2, X } from 'lucide-react';
+import {
+  ShippingCostDisplay,
+  ShippingProgressBar,
+} from '@/components/ShippingProgressBar';
 import { useCart } from '@/context/CartContext';
 import { useStoreSettings } from '@/context/StoreSettingsContext';
 import { formatINR } from '@/lib/format';
@@ -39,6 +43,9 @@ export function CartDrawer() {
     settings,
     paymentMethod: 'cod',
   });
+
+  const onlineEnabled = Boolean(settings.online_payment_enabled);
+  const activePreview = onlineEnabled ? onlinePreview : codPreview;
 
   return (
     <div
@@ -185,28 +192,36 @@ export function CartDrawer() {
 
         {items.length > 0 && (
           <div className="border-t border-rg-border p-5 bg-rg-blush/80 space-y-3">
+            <ShippingProgressBar
+              productSubtotalAfterDiscounts={activePreview.productSubtotalAfterDiscounts}
+              freeShippingLimit={activePreview.freeShippingLimit}
+              shippingCharge={activePreview.shippingCharge}
+              amountForFreeShipping={activePreview.amountForFreeShipping}
+            />
             <div className="space-y-1.5 text-xs">
               <div className="flex justify-between text-rg-muted-on-white">
-                <span>Cash on Delivery Total</span>
-                <span className="font-bold text-rg-rosewood">{formatINR(codPreview.subtotal)}</span>
+                <span>Subtotal</span>
+                <span className="font-bold text-rg-rosewood">{formatINR(activePreview.subtotal)}</span>
               </div>
-              {onlinePreview.prepaidDiscount > 0 && (
+              {onlineEnabled && activePreview.prepaidDiscount > 0 && (
                 <div className="flex justify-between text-emerald-700 font-bold">
                   <span>Prepaid {settings.prepaid_discount_percent}% OFF Savings</span>
-                  <span>-{formatINR(onlinePreview.prepaidDiscount)}</span>
+                  <span>-{formatINR(activePreview.prepaidDiscount)}</span>
                 </div>
               )}
+              <div className="flex justify-between text-rg-muted-on-white">
+                <span>Shipping</span>
+                <ShippingCostDisplay
+                  configuredShippingCharge={settings.shipping_charge}
+                  appliedShippingCharge={activePreview.shippingCharge}
+                />
+              </div>
               <div className="flex justify-between items-center pt-1 text-sm font-extrabold text-rg-rosewood">
-                <span>Prepaid Subtotal</span>
+                <span>{onlineEnabled ? 'Prepaid Total' : 'Total'}</span>
                 <span className="text-lg text-emerald-700">
-                  {formatINR(Math.max(0, onlinePreview.subtotal - onlinePreview.prepaidDiscount))}
+                  {formatINR(activePreview.total)}
                 </span>
               </div>
-              <p className="text-[11px] text-rg-muted-on-white">
-                {onlinePreview.deliveryCharge === 0
-                  ? 'Free delivery unlocked!'
-                  : `Delivery ₹${settings.shipping_charge} (Free above ${formatINR(settings.free_shipping_limit)})`}
-              </p>
             </div>
 
             <Link
@@ -216,8 +231,8 @@ export function CartDrawer() {
             >
               <CreditCard className="w-4 h-4" />
               <span>
-                {onlinePreview.prepaidDiscount > 0
-                  ? `Proceed to Checkout (Save ${formatINR(onlinePreview.prepaidDiscount)} Online)`
+                {onlineEnabled && activePreview.prepaidDiscount > 0
+                  ? `Proceed to Checkout (Save ${formatINR(activePreview.prepaidDiscount)} Online)`
                   : 'Proceed to Checkout'}
               </span>
             </Link>

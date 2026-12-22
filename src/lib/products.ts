@@ -1,4 +1,5 @@
 import { unstable_noStore as noStore } from 'next/cache';
+import { attachVideosToProducts } from '@/lib/supabase/product-write';
 import { createPublicAnonClient } from '@/lib/supabase/server';
 import { getSupabaseEnv } from '@/lib/supabase/env';
 import { normalizeProductRow, slugifyProductName } from '@/lib/validation/product';
@@ -107,8 +108,11 @@ export async function fetchPublicProductById(
     return { product: null, error: null, notFound: true };
   }
 
+  const baseProduct = normalizeProductRow(data as Record<string, unknown>);
+  const [withVideos] = await attachVideosToProducts(supabase, [baseProduct]);
+
   return {
-    product: normalizeProductRow(data as Record<string, unknown>),
+    product: withVideos,
     error: null,
     notFound: false,
   };
@@ -138,6 +142,12 @@ export async function fetchPublicProductBySlug(
 
   if (!match) {
     return { product: null, error: null, notFound: true };
+  }
+
+  const supabase = createPublicAnonClient();
+  if (supabase) {
+    const [withVideos] = await attachVideosToProducts(supabase, [match]);
+    return { product: withVideos, error: null, notFound: false };
   }
 
   return { product: match, error: null, notFound: false };

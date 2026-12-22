@@ -14,6 +14,7 @@ import {
   Loader2,
   MapPin,
   Minus,
+  Play,
   Plus,
   RotateCcw,
   Share2,
@@ -27,6 +28,10 @@ import {
   ZoomIn,
   ZoomOut,
 } from 'lucide-react';
+import {
+  getVideoThumbnailPoster,
+  ProductGalleryVideo,
+} from '@/components/ProductGalleryVideo';
 import { StoreHeader } from '@/components/StoreHeader';
 import { TrustFooter } from '@/components/TrustFooter';
 import { WhatsAppIcon } from '@/components/StoreLogo';
@@ -35,8 +40,10 @@ import { useStoreCustomer } from '@/context/StoreCustomerContext';
 import { useInfiniteSlider } from '@/hooks/useInfiniteSlider';
 import { usePreservedRowScroll } from '@/hooks/usePreservedRowScroll';
 import { useWhatsAppLink } from '@/hooks/useWhatsAppLink';
+import { MAX_TOTAL_VIDEOS } from '@/lib/constants';
 import { calculateDiscountPercent, formatINR } from '@/lib/format';
 import { calculateDualPricing } from '@/lib/pricing';
+import { formatVideoDuration } from '@/lib/video/client';
 import {
   getCategoryPathFromName,
   getProductCanonicalPath,
@@ -46,7 +53,7 @@ import {
   buildProductShareUrl,
   buildWhatsAppUrl,
 } from '@/lib/whatsapp';
-import type { Product } from '@/types/product';
+import type { Product, ProductVideo } from '@/types/product';
 import type { Review, StoreSettings } from '@/types/store';
 
 interface ProductDetailClientProps {
@@ -99,7 +106,7 @@ function buildDetailRows(product: Product): Array<{ label: string; value: string
   pushIfValue('Case Material', pickSpec('Case Material', 'Case', 'Case/Bezel'));
   pushIfValue('Size', pickSpec('Size'));
   pushIfValue('Weight', pickSpec('Weight', 'Package Weight'));
-  pushIfValue('Warranty', product.warranty || pickSpec('Warranty'));
+  pushIfValue('Warranty', product.warranty?.trim() || pickSpec('Warranty') || 'No warranty');
   pushIfValue('Country of Origin', pickSpec('Country of Origin'));
 
   for (const [key, val] of Object.entries(specs)) {
@@ -173,6 +180,10 @@ export function ProductDetailClient({
     return buildWhatsAppUrl(shareMsg, isMobile);
   }, [product, isMobile]);
 
+type GalleryMediaItem =
+  | { type: 'image'; key: string; url: string }
+  | { type: 'video'; key: string; video: ProductVideo };
+
   const allImages = useMemo(() => {
     const rawList =
       product.images && product.images.length > 0
@@ -181,12 +192,80 @@ export function ProductDetailClient({
     return Array.from(new Set(rawList.filter(Boolean))).slice(0, 5);
   }, [product.images, product.image_url, product.extra_images]);
 
+  const productVideos = useMemo(
+    () => (product.videos ?? []).slice(0, MAX_TOTAL_VIDEOS),
+    [product.videos]
+  );
+
+  // Unified gallery order: Main photo -> extra photos -> product videos
+  const mediaItems: GalleryMediaItem[] = useMemo(
+    () => [
+      ...allImages.map((url, idx) => ({
+        type: 'image' as const,
+        key: `img-${idx}-${url}`,
+        url,
+      })),
+      ...productVideos.map((video, idx) => ({
+        type: 'video' as const,
+        key: `vid-${idx}-${video.id || video.storage_path || video.external_id || idx}`,
+        video,
+      })),
+    ],
+    [allImages, productVideos]
+  );
+
+  const galleryContainerRef = useRef<HTMLDivElement | null>(null);
+  const videoElementRefs = useRef<Record<string, HTMLVideoElement | null>>({});
+  const [unplayableVideoKeys, setUnplayableVideoKeys] = useState<
+    Record<string, boolean>
+  >({});
+  const [activeEmbedKeys, setActiveEmbedKeys] = useState<
+    Record<string, boolean>
+  >({});
+
+  const pauseAllVideos = useCallback(() => {
+    Object.values(videoElementRefs.current).forEach((el) => {
+      if (el && !el.paused) {
+        try {
+          el.pause();
+        } catch {
+          // Ignore
+        }
+      }
+    });
+    setActiveEmbedKeys({});
+  }, []);
+
   // Infinite bidirectional cloned-slide controllers (main gallery + lightbox)
-  const mainSlider = useInfiniteSlider(allImages, 300);
-  const lightboxSlider = useInfiniteSlider(allImages, 300);
+  const mainSlider = useInfiniteSlider(mediaItems, 300);
+  const lightboxSlider = useInfiniteSlider(mediaItems, 300);
 
   const activeImageIndex = mainSlider.activeIndex;
   const lightboxActiveIndex = lightboxSlider.activeIndex;
+  const activeMedia = mediaItems[activeImageIndex];
+  const activeLightboxMedia = mediaItems[lightboxActiveIndex];
+
+  useEffect(() => {
+    pauseAllVideos();
+  }, [activeImageIndex, lightboxOpen, pauseAllVideos]);
+
+  // Pause video automatically when customer scrolls away from gallery
+  useEffect(() => {
+    const el = galleryContainerRef.current;
+    if (!el || typeof IntersectionObserver === 'undefined') return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) {
+          if (!entry.isIntersecting) {
+            pauseAllVideos();
+          }
+        }
+      },
+      { threshold: 0.2 }
+    );
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [pauseAllVideos]);
 
   const resetZoom = useCallback(() => {
     setZoomScale(1);
@@ -195,26 +274,28 @@ export function ProductDetailClient({
 
   const openLightboxAt = useCallback(
     (idx: number) => {
+      pauseAllVideos();
       lightboxSlider.goTo(idx);
       resetZoom();
       setLightboxOpen(true);
     },
-    [lightboxSlider, resetZoom]
+    [lightboxSlider, resetZoom, pauseAllVideos]
   );
 
   const selectImageIndex = useCallback(
     (nextIndex: number) => {
+      pauseAllVideos();
       mainSlider.goTo(nextIndex);
       resetZoom();
     },
-    [mainSlider, resetZoom]
+    [mainSlider, resetZoom, pauseAllVideos]
   );
 
   const nextImageIndex =
-    allImages.length > 1 ? (activeImageIndex + 1) % allImages.length : 0;
+    mediaItems.length > 1 ? (activeImageIndex + 1) % mediaItems.length : 0;
   const prevImageIndex =
-    allImages.length > 1
-      ? (activeImageIndex - 1 + allImages.length) % allImages.length
+    mediaItems.length > 1
+      ? (activeImageIndex - 1 + mediaItems.length) % mediaItems.length
       : 0;
 
   const activeImage = allImages[activeImageIndex] ?? product.image_url;
@@ -320,12 +401,12 @@ export function ProductDetailClient({
         setLightboxOpen(false);
         resetZoom();
       }
-      if (e.key === 'ArrowRight' && allImages.length > 1) {
+      if (e.key === 'ArrowRight' && mediaItems.length > 1) {
         lightboxSlider.stepNext();
         mainSlider.stepNext();
         resetZoom();
       }
-      if (e.key === 'ArrowLeft' && allImages.length > 1) {
+      if (e.key === 'ArrowLeft' && mediaItems.length > 1) {
         lightboxSlider.stepPrev();
         mainSlider.stepPrev();
         resetZoom();
@@ -333,7 +414,7 @@ export function ProductDetailClient({
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [lightboxOpen, allImages.length, lightboxSlider, mainSlider, resetZoom]);
+  }, [lightboxOpen, mediaItems.length, lightboxSlider, mainSlider, resetZoom]);
 
   const jsonLd = {
     '@context': 'https://schema.org',
@@ -395,8 +476,8 @@ export function ProductDetailClient({
         </nav>
 
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-10 items-start">
-          {/* 1. Image Gallery */}
-          <div className="lg:col-span-6 lg:sticky lg:top-28 space-y-3">
+          {/* 1. Unified Media Gallery (Photos + Videos) */}
+          <div ref={galleryContainerRef} className="lg:col-span-6 lg:sticky lg:top-28 space-y-3">
             <div
               className="relative aspect-square w-full overflow-hidden rounded-2xl border border-rg-border bg-white shadow-xs touch-pan-y"
               onTouchStart={(e) => {
@@ -408,12 +489,13 @@ export function ProductDetailClient({
                 }
               }}
               onTouchEnd={(e) => {
-                if (!galleryTouchRef.current || allImages.length <= 1) return;
+                if (!galleryTouchRef.current || mediaItems.length <= 1) return;
                 const touch = e.changedTouches[0];
                 const dx = touch.clientX - galleryTouchRef.current.x;
                 const dy = touch.clientY - galleryTouchRef.current.y;
                 galleryTouchRef.current = null;
-                if (Math.abs(dx) > 40 && Math.abs(dx) > Math.abs(dy)) {
+                if (Math.abs(dx) > 45 && Math.abs(dx) > Math.abs(dy)) {
+                  pauseAllVideos();
                   if (dx < 0) {
                     mainSlider.stepNext();
                   } else {
@@ -433,25 +515,57 @@ export function ProductDetailClient({
                 }`}
                 style={{ transform: `translateX(-${mainSlider.trackIndex * 100}%)` }}
               >
-                {mainSlider.trackItems.map((imgUrl, idx) => {
+                {mainSlider.trackItems.map((media, idx) => {
                   const realIdx = mainSlider.isLooping
-                    ? (idx - 1 + allImages.length) % allImages.length
+                    ? (idx - 1 + mediaItems.length) % mediaItems.length
                     : idx;
                   const shouldPreload =
                     realIdx === 0 ||
                     realIdx === activeImageIndex ||
                     realIdx === nextImageIndex ||
                     realIdx === prevImageIndex;
+
+                  if (media.type === 'video') {
+                    const vidKey = `main-${idx}-${media.key}`;
+                    return (
+                      <div
+                        key={vidKey}
+                        className="relative min-w-full h-full bg-black flex items-center justify-center shrink-0"
+                      >
+                        <ProductGalleryVideo
+                          video={media.video}
+                          productName={product.name}
+                          fallbackPosterUrl={product.image_url}
+                          slideKey={vidKey}
+                          isActiveEmbed={Boolean(activeEmbedKeys[vidKey])}
+                          onActivateEmbed={(k) =>
+                            setActiveEmbedKeys((prev) => ({ ...prev, [k]: true }))
+                          }
+                          videoRefCallback={(el) => {
+                            videoElementRefs.current[vidKey] = el;
+                          }}
+                          isUnplayable={Boolean(unplayableVideoKeys[media.key])}
+                          onVideoError={() =>
+                            setUnplayableVideoKeys((prev) => ({
+                              ...prev,
+                              [media.key]: true,
+                            }))
+                          }
+                        />
+                      </div>
+                    );
+                  }
+
                   return (
                     <button
-                      key={`main-slide-${idx}-${imgUrl}`}
+                      key={`main-slide-${idx}-${media.key}`}
                       type="button"
                       onClick={() => openLightboxAt(activeImageIndex)}
                       aria-label={`Open zoom view for image ${realIdx + 1}`}
                       className="relative min-w-full h-full bg-white p-4 sm:p-6 cursor-zoom-in block shrink-0"
                     >
                       <Image
-                        src={imgUrl}
+                        src={media.url}
                         alt={
                           realIdx === 0
                             ? product.name
@@ -469,17 +583,18 @@ export function ProductDetailClient({
                 })}
               </div>
 
-              {/* Desktop Left/Right Arrows (hidden on mobile & when only 1 image) */}
-              {allImages.length > 1 && (
+              {/* Desktop Left/Right Arrows (hidden on mobile & when only 1 media item) */}
+              {mediaItems.length > 1 && (
                 <>
                   <button
                     type="button"
                     onClick={(e) => {
                       e.stopPropagation();
+                      pauseAllVideos();
                       mainSlider.stepPrev();
                       resetZoom();
                     }}
-                    aria-label="Previous product image"
+                    aria-label="Previous product media"
                     className="hidden sm:flex items-center justify-center absolute left-3 top-1/2 -translate-y-1/2 w-10 h-10 rounded-full bg-white/95 border border-rg-border text-rg-rosewood shadow-sm hover:bg-rg-tile hover:text-rg-accent z-10"
                   >
                     <ChevronLeft className="w-5 h-5" />
@@ -488,10 +603,11 @@ export function ProductDetailClient({
                     type="button"
                     onClick={(e) => {
                       e.stopPropagation();
+                      pauseAllVideos();
                       mainSlider.stepNext();
                       resetZoom();
                     }}
-                    aria-label="Next product image"
+                    aria-label="Next product media"
                     className="hidden sm:flex items-center justify-center absolute right-3 top-1/2 -translate-y-1/2 w-10 h-10 rounded-full bg-white/95 border border-rg-border text-rg-rosewood shadow-sm hover:bg-rg-tile hover:text-rg-accent z-10"
                   >
                     <ChevronRight className="w-5 h-5" />
@@ -499,52 +615,60 @@ export function ProductDetailClient({
                 </>
               )}
 
-              {/* Tap to Zoom Pill */}
-              <button
-                type="button"
-                onClick={() => openLightboxAt(activeImageIndex)}
-                className="absolute bottom-3 right-3 inline-flex items-center gap-1.5 rounded-full bg-white/95 border border-rg-border px-3 py-1.5 text-xs font-semibold text-rg-rosewood shadow-xs z-10"
-              >
-                <ZoomIn className="w-3.5 h-3.5 text-rg-accent" />
-                <span>Tap to Zoom</span>
-              </button>
-
-              {/* Wishlist & Share Top-Right Floating Icons */}
-              <div className="absolute top-3 right-3 flex items-center gap-2 z-10">
+              {/* Tap to Zoom Pill (only on photos so it never overlaps video controls) */}
+              {activeMedia?.type !== 'video' && (
                 <button
                   type="button"
-                  onClick={() => toggleWishlist(product)}
-                  aria-label={wishlisted ? 'Remove from wishlist' : 'Add to wishlist'}
-                  className="p-2.5 rounded-full bg-white/95 border border-rg-border shadow-xs text-rg-muted-on-white hover:text-rg-badge"
+                  onClick={() => openLightboxAt(activeImageIndex)}
+                  className="absolute bottom-3 right-3 inline-flex items-center gap-1.5 rounded-full bg-white/95 border border-rg-border px-3 py-1.5 text-xs font-semibold text-rg-rosewood shadow-xs z-10"
                 >
-                  <Heart
-                    className={`w-4 h-4 ${wishlisted ? 'fill-rg-badge text-rg-badge' : ''}`}
-                  />
+                  <ZoomIn className="w-3.5 h-3.5 text-rg-accent" />
+                  <span>Tap to Zoom</span>
                 </button>
-                <a
-                  href={shareHref}
-                  target={isMobile ? undefined : '_blank'}
-                  rel={isMobile ? undefined : 'noopener noreferrer'}
-                  aria-label="Share on WhatsApp"
-                  className="p-2.5 rounded-full bg-white/95 border border-rg-border shadow-xs text-rg-muted-on-white hover:text-rg-accent"
-                >
-                  <Share2 className="w-4 h-4" />
-                </a>
-              </div>
+              )}
+
+              {/* Wishlist & Share Top-Right Floating Icons (only on photos so they never overlap video controls) */}
+              {activeMedia?.type !== 'video' && (
+                <div className="absolute top-3 right-3 flex items-center gap-2 z-10">
+                  <button
+                    type="button"
+                    onClick={() => toggleWishlist(product)}
+                    aria-label={wishlisted ? 'Remove from wishlist' : 'Add to wishlist'}
+                    className="p-2.5 rounded-full bg-white/95 border border-rg-border shadow-xs text-rg-muted-on-white hover:text-rg-badge"
+                  >
+                    <Heart
+                      className={`w-4 h-4 ${wishlisted ? 'fill-rg-badge text-rg-badge' : ''}`}
+                    />
+                  </button>
+                  <a
+                    href={shareHref}
+                    target={isMobile ? undefined : '_blank'}
+                    rel={isMobile ? undefined : 'noopener noreferrer'}
+                    aria-label="Share on WhatsApp"
+                    className="p-2.5 rounded-full bg-white/95 border border-rg-border shadow-xs text-rg-muted-on-white hover:text-rg-accent"
+                  >
+                    <Share2 className="w-4 h-4" />
+                  </a>
+                </div>
+              )}
             </div>
 
-            {/* Mobile Dots (only shown when > 1 image) */}
-            {allImages.length > 1 && (
+            {/* Mobile Dots (only shown when > 1 media item) */}
+            {mediaItems.length > 1 && (
               <div
                 className="flex sm:hidden items-center justify-center gap-1.5 pt-0.5"
                 aria-label="Gallery slide indicators"
               >
-                {allImages.map((_, idx) => (
+                {mediaItems.map((media, idx) => (
                   <button
-                    key={`dot-${idx}`}
+                    key={`dot-${media.key}`}
                     type="button"
                     onClick={() => selectImageIndex(idx)}
-                    aria-label={`Go to image ${idx + 1}`}
+                    aria-label={
+                      media.type === 'video'
+                        ? `Go to product video ${idx + 1}`
+                        : `Go to image ${idx + 1}`
+                    }
                     className={`h-2 rounded-full transition-all ${
                       idx === activeImageIndex
                         ? 'w-5 bg-rg-accent'
@@ -555,14 +679,62 @@ export function ProductDetailClient({
               </div>
             )}
 
-            {/* Thumbnail Strip (hidden when product has only 1 image) */}
-            {allImages.length > 1 && (
+            {/* Thumbnail Strip (photos first, then video thumbnails with Play overlay + duration) */}
+            {mediaItems.length > 1 && (
               <div className="flex items-center gap-2.5 overflow-x-auto pb-1">
-                {allImages.map((imgUrl, idx) => {
+                {mediaItems.map((media, idx) => {
                   const selected = idx === activeImageIndex;
+                  if (media.type === 'video') {
+                    const poster = getVideoThumbnailPoster(
+                      media.video,
+                      product.image_url
+                    );
+                    const provider = media.video.provider || 'upload';
+                    const badgeText =
+                      provider === 'youtube'
+                        ? 'YouTube'
+                        : provider === 'vimeo'
+                          ? 'Vimeo'
+                          : provider === 'file'
+                            ? 'Video'
+                            : formatVideoDuration(media.video.duration_seconds);
+                    return (
+                      <button
+                        key={`thumb-${media.key}`}
+                        type="button"
+                        onClick={() => selectImageIndex(idx)}
+                        aria-label={`Play product video (${badgeText})`}
+                        className={`relative w-16 h-16 sm:w-20 sm:h-20 rounded-xl overflow-hidden bg-slate-900 border-2 shrink-0 transition-all ${
+                          selected
+                            ? 'border-rg-accent ring-2 ring-rg-accent/20'
+                            : 'border-rg-border hover:border-rg-accent/60'
+                        }`}
+                      >
+                        {poster && (
+                          <Image
+                            src={poster}
+                            alt={`${product.name} video thumbnail`}
+                            fill
+                            quality={80}
+                            sizes="80px"
+                            className="object-cover opacity-80"
+                          />
+                        )}
+                        <span className="absolute inset-0 flex items-center justify-center bg-black/25">
+                          <span className="w-7 h-7 rounded-full bg-white/95 text-rg-primary flex items-center justify-center shadow">
+                            <Play className="w-3.5 h-3.5 fill-rg-primary ml-0.5" />
+                          </span>
+                        </span>
+                        <span className="absolute bottom-1 right-1 px-1 py-0.5 rounded bg-black/80 text-white text-[9px] font-bold leading-none">
+                          {badgeText}
+                        </span>
+                      </button>
+                    );
+                  }
+
                   return (
                     <button
-                      key={`${imgUrl}-${idx}`}
+                      key={`thumb-${media.key}`}
                       type="button"
                       onClick={() => selectImageIndex(idx)}
                       aria-label={`View image ${idx + 1}`}
@@ -573,7 +745,7 @@ export function ProductDetailClient({
                       }`}
                     >
                       <Image
-                        src={imgUrl}
+                        src={media.url}
                         alt={`${product.name} thumbnail ${idx + 1}`}
                         fill
                         quality={85}
@@ -622,7 +794,7 @@ export function ProductDetailClient({
             <div className="rounded-2xl border border-rg-border bg-white p-4 space-y-2 shadow-xs">
               <div className="flex items-baseline justify-between gap-3">
                 <span className="text-xs sm:text-sm font-semibold text-rg-muted-on-white">
-                  Cash on Delivery:
+                  {settings.online_payment_enabled ? 'Cash on Delivery:' : 'Price (INR):'}
                 </span>
                 <div className="flex items-baseline gap-2 flex-wrap justify-end">
                   <span className="text-xl sm:text-2xl font-extrabold text-rg-rosewood">
@@ -641,7 +813,7 @@ export function ProductDetailClient({
                 </div>
               </div>
 
-              {prepaidEligible && (
+              {settings.online_payment_enabled && prepaidEligible && (
                 <div className="pt-2 border-t border-rg-border/60 space-y-1">
                   <div className="flex items-center justify-between gap-2">
                     <span className="inline-flex items-center gap-1.5 text-sm sm:text-base font-bold text-emerald-700">
@@ -776,9 +948,22 @@ export function ProductDetailClient({
 
             {/* Pincode Delivery Check */}
             <div className="rounded-2xl border border-rg-border bg-white p-4 space-y-2.5">
-              <div className="flex items-center gap-2 text-xs sm:text-sm font-bold text-rg-rosewood">
-                <MapPin className="w-4 h-4 text-rg-accent" />
-                <span>Check Delivery &amp; COD Availability</span>
+              <div className="flex items-center justify-between gap-2 flex-wrap">
+                <div className="flex items-center gap-2 text-xs sm:text-sm font-bold text-rg-rosewood">
+                  <MapPin className="w-4 h-4 text-rg-accent" />
+                  <span>Check Delivery &amp; COD Availability</span>
+                </div>
+                <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-[11px] font-bold text-emerald-800">
+                  <Truck className="w-3 h-3 shrink-0" />
+                  <span>
+                    Delivery ₹{settings.shipping_charge}. FREE on orders ₹{settings.free_shipping_limit} and above
+                  </span>
+                </span>
+                {prepaidPrice >= settings.free_shipping_limit && (
+                  <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-emerald-600 text-white text-[10px] font-extrabold">
+                    Free shipping
+                  </span>
+                )}
               </div>
 
               <form onSubmit={handlePincodeCheck} className="flex gap-2">
@@ -829,17 +1014,24 @@ export function ProductDetailClient({
                 <span>Available Offers</span>
               </div>
               <ul className="space-y-1.5 text-xs text-rg-rosewood/90">
-                {prepaidEligible && (
+                {settings.online_payment_enabled && prepaidEligible && (
                   <li>
                     • <span className="font-bold">Prepaid Offer:</span> Get flat{' '}
                     {prepaidPercent}% OFF automatically at checkout via Razorpay UPI / Cards.
                   </li>
                 )}
                 <li>
-                  • <span className="font-bold">Free Delivery:</span> Free shipping on orders ₹{settings.free_shipping_limit} &amp; above.
+                  • <span className="font-bold">Shipping:</span>{' '}
+                  <Link href="/shipping-policy" className="underline hover:text-rg-accent">
+                    Delivery ₹{settings.shipping_charge} (FREE on orders ₹{settings.free_shipping_limit} and above)
+                  </Link>
                 </li>
                 <li>
-                  • <span className="font-bold">WhatsApp Order:</span> Tap Buy Now for instant order assistance.
+                  • <span className="font-bold">Returns:</span>{' '}
+                  <Link href="/refund-and-return-policy" className="underline hover:text-rg-accent">
+                    7-day Return &amp; Refund Policy
+                  </Link>{' '}
+                  for damaged, defective, or wrong items.
                 </li>
               </ul>
             </div>
@@ -1202,44 +1394,49 @@ export function ProductDetailClient({
             className="w-full max-w-4xl flex items-center justify-between text-white mb-3 z-20"
           >
             <span className="px-3 py-1 rounded-full bg-white/15 text-xs font-bold">
-              {lightboxActiveIndex + 1} / {allImages.length}
+              {lightboxActiveIndex + 1} / {mediaItems.length}
             </span>
 
             <div className="flex items-center gap-2">
+              {activeLightboxMedia?.type !== 'video' && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setZoomScale((s) => {
+                        const next = Math.max(1, Number((s - 0.5).toFixed(2)));
+                        if (next === 1) setPanOffset({ x: 0, y: 0 });
+                        return next;
+                      });
+                    }}
+                    aria-label="Zoom out"
+                    className="p-2 rounded-full bg-white/15 hover:bg-white/25 text-white"
+                  >
+                    <ZoomOut className="w-4 h-4" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={resetZoom}
+                    className="px-2.5 py-1 rounded-full bg-white/15 hover:bg-white/25 text-xs font-bold"
+                  >
+                    {Math.round(zoomScale * 100)}%
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setZoomScale((s) => Math.min(3.5, Number((s + 0.5).toFixed(2))))
+                    }
+                    aria-label="Zoom in"
+                    className="p-2 rounded-full bg-white/15 hover:bg-white/25 text-white"
+                  >
+                    <ZoomIn className="w-4 h-4" />
+                  </button>
+                </>
+              )}
               <button
                 type="button"
                 onClick={() => {
-                  setZoomScale((s) => {
-                    const next = Math.max(1, Number((s - 0.5).toFixed(2)));
-                    if (next === 1) setPanOffset({ x: 0, y: 0 });
-                    return next;
-                  });
-                }}
-                aria-label="Zoom out"
-                className="p-2 rounded-full bg-white/15 hover:bg-white/25 text-white"
-              >
-                <ZoomOut className="w-4 h-4" />
-              </button>
-              <button
-                type="button"
-                onClick={resetZoom}
-                className="px-2.5 py-1 rounded-full bg-white/15 hover:bg-white/25 text-xs font-bold"
-              >
-                {Math.round(zoomScale * 100)}%
-              </button>
-              <button
-                type="button"
-                onClick={() =>
-                  setZoomScale((s) => Math.min(3.5, Number((s + 0.5).toFixed(2))))
-                }
-                aria-label="Zoom in"
-                className="p-2 rounded-full bg-white/15 hover:bg-white/25 text-white"
-              >
-                <ZoomIn className="w-4 h-4" />
-              </button>
-              <button
-                type="button"
-                onClick={() => {
+                  pauseAllVideos();
                   setLightboxOpen(false);
                   resetZoom();
                 }}
@@ -1252,16 +1449,17 @@ export function ProductDetailClient({
           </div>
 
           <div className="relative w-full max-w-3xl flex items-center justify-center">
-            {allImages.length > 1 && (
+            {mediaItems.length > 1 && (
               <button
                 type="button"
                 onClick={(e) => {
                   e.stopPropagation();
+                  pauseAllVideos();
                   lightboxSlider.stepPrev();
                   mainSlider.stepPrev();
                   resetZoom();
                 }}
-                aria-label="Previous image"
+                aria-label="Previous media"
                 className="hidden sm:flex items-center justify-center absolute -left-14 p-2.5 rounded-full bg-white/15 hover:bg-white/25 text-white z-20"
               >
                 <ChevronLeft className="w-6 h-6" />
@@ -1271,6 +1469,7 @@ export function ProductDetailClient({
             <div
               onClick={(e) => {
                 e.stopPropagation();
+                if (activeLightboxMedia?.type === 'video') return;
                 const now = Date.now();
                 if (now - lastTapRef.current < 300) {
                   setZoomScale((s) => {
@@ -1282,7 +1481,7 @@ export function ProductDetailClient({
                 lastTapRef.current = now;
               }}
               onTouchStart={(e) => {
-                if (e.touches.length === 2) {
+                if (e.touches.length === 2 && activeLightboxMedia?.type !== 'video') {
                   const dx = e.touches[0].clientX - e.touches[1].clientX;
                   const dy = e.touches[0].clientY - e.touches[1].clientY;
                   pinchStartRef.current = {
@@ -1291,7 +1490,7 @@ export function ProductDetailClient({
                   };
                   lightboxSwipeRef.current = null;
                 } else if (e.touches.length === 1) {
-                  if (zoomScale > 1) {
+                  if (zoomScale > 1 && activeLightboxMedia?.type !== 'video') {
                     panStartRef.current = {
                       x: e.touches[0].clientX,
                       y: e.touches[0].clientY,
@@ -1332,13 +1531,14 @@ export function ProductDetailClient({
                 if (
                   zoomScale <= 1.05 &&
                   lightboxSwipeRef.current &&
-                  allImages.length > 1
+                  mediaItems.length > 1
                 ) {
                   const touch = e.changedTouches[0];
                   const dx = touch.clientX - lightboxSwipeRef.current.x;
                   const dy = touch.clientY - lightboxSwipeRef.current.y;
                   lightboxSwipeRef.current = null;
                   if (Math.abs(dx) > 45 && Math.abs(dx) > Math.abs(dy)) {
+                    pauseAllVideos();
                     if (dx < 0) {
                       lightboxSlider.stepNext();
                       mainSlider.stepNext();
@@ -1363,41 +1563,74 @@ export function ProductDetailClient({
                   transform: `translateX(-${lightboxSlider.trackIndex * 100}%)`,
                 }}
               >
-                {lightboxSlider.trackItems.map((imgUrl, idx) => (
-                  <div
-                    key={`lb-slide-${idx}-${imgUrl}`}
-                    className="relative min-w-full h-full shrink-0 overflow-hidden bg-white"
-                  >
+                {lightboxSlider.trackItems.map((media, idx) => {
+                  if (media.type === 'video') {
+                    const lbVidKey = `lb-${idx}-${media.key}`;
+                    return (
+                      <div
+                        key={lbVidKey}
+                        className="relative min-w-full h-full shrink-0 overflow-hidden bg-black flex items-center justify-center"
+                      >
+                        <ProductGalleryVideo
+                          video={media.video}
+                          productName={product.name}
+                          fallbackPosterUrl={product.image_url}
+                          slideKey={lbVidKey}
+                          isActiveEmbed={Boolean(activeEmbedKeys[lbVidKey])}
+                          onActivateEmbed={(k) =>
+                            setActiveEmbedKeys((prev) => ({ ...prev, [k]: true }))
+                          }
+                          videoRefCallback={(el) => {
+                            videoElementRefs.current[lbVidKey] = el;
+                          }}
+                          isUnplayable={Boolean(unplayableVideoKeys[media.key])}
+                          onVideoError={() =>
+                            setUnplayableVideoKeys((prev) => ({
+                              ...prev,
+                              [media.key]: true,
+                            }))
+                          }
+                        />
+                      </div>
+                    );
+                  }
+                  return (
                     <div
-                      className="relative w-full h-full transition-transform duration-100 ease-out"
-                      style={{
-                        transform: `translate3d(${panOffset.x}px, ${panOffset.y}px, 0) scale(${zoomScale})`,
-                      }}
+                      key={`lb-slide-${idx}-${media.key}`}
+                      className="relative min-w-full h-full shrink-0 overflow-hidden bg-white"
                     >
-                      <Image
-                        src={imgUrl}
-                        alt={product.name}
-                        fill
-                        quality={90}
-                        sizes="(max-width: 1024px) 100vw, 1200px"
-                        className="object-contain p-4"
-                      />
+                      <div
+                        className="relative w-full h-full transition-transform duration-100 ease-out"
+                        style={{
+                          transform: `translate3d(${panOffset.x}px, ${panOffset.y}px, 0) scale(${zoomScale})`,
+                        }}
+                      >
+                        <Image
+                          src={media.url}
+                          alt={product.name}
+                          fill
+                          quality={90}
+                          sizes="(max-width: 1024px) 100vw, 1200px"
+                          className="object-contain p-4"
+                        />
+                      </div>
                     </div>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             </div>
 
-            {allImages.length > 1 && (
+            {mediaItems.length > 1 && (
               <button
                 type="button"
                 onClick={(e) => {
                   e.stopPropagation();
+                  pauseAllVideos();
                   lightboxSlider.stepNext();
                   mainSlider.stepNext();
                   resetZoom();
                 }}
-                aria-label="Next image"
+                aria-label="Next media"
                 className="hidden sm:flex items-center justify-center absolute -right-14 p-2.5 rounded-full bg-white/15 hover:bg-white/25 text-white z-20"
               >
                 <ChevronRight className="w-6 h-6" />
@@ -1405,34 +1638,54 @@ export function ProductDetailClient({
             )}
           </div>
 
-          {allImages.length > 1 && (
+          {mediaItems.length > 1 && (
             <div
               onClick={(e) => e.stopPropagation()}
               className="flex items-center justify-center gap-2 mt-4 overflow-x-auto max-w-full px-2"
             >
-              {allImages.map((imgUrl, idx) => (
+              {mediaItems.map((media, idx) => (
                 <button
-                  key={`lb-thumb-${idx}`}
+                  key={`lb-thumb-${media.key}`}
                   type="button"
                   onClick={() => {
+                    pauseAllVideos();
                     lightboxSlider.goTo(idx);
                     mainSlider.goTo(idx);
                     resetZoom();
                   }}
-                  aria-label={`Lightbox image ${idx + 1}`}
+                  aria-label={
+                    media.type === 'video'
+                      ? `Lightbox video ${idx + 1}`
+                      : `Lightbox image ${idx + 1}`
+                  }
                   className={`relative w-12 h-12 rounded-lg bg-white overflow-hidden border-2 shrink-0 p-0.5 ${
                     idx === lightboxActiveIndex
                       ? 'border-rg-accent ring-2 ring-rg-accent/40'
                       : 'border-white/40 opacity-75 hover:opacity-100'
                   }`}
                 >
-                  <Image
-                    src={imgUrl}
-                    alt=""
-                    fill
-                    sizes="48px"
-                    className="object-contain"
-                  />
+                  {media.type === 'video' ? (
+                    <>
+                      <Image
+                        src={getVideoThumbnailPoster(media.video, product.image_url)}
+                        alt=""
+                        fill
+                        sizes="48px"
+                        className="object-cover opacity-80"
+                      />
+                      <span className="absolute inset-0 flex items-center justify-center bg-black/25">
+                        <Play className="w-3.5 h-3.5 text-white fill-white" />
+                      </span>
+                    </>
+                  ) : (
+                    <Image
+                      src={media.url}
+                      alt=""
+                      fill
+                      sizes="48px"
+                      className="object-contain"
+                    />
+                  )}
                 </button>
               ))}
             </div>

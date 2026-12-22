@@ -18,8 +18,11 @@ export interface PriceBreakdown {
   couponDiscount: number;
   prepaidDiscount: number;
   discountAmount: number;
+  productSubtotalAfterDiscounts: number;
   shippingCharge: number;
   deliveryCharge: number;
+  freeShippingLimit: number;
+  amountForFreeShipping: number;
   total: number;
   totalPaise: number;
   totalSavings: number;
@@ -62,9 +65,9 @@ export function normalizePaymentMethod(raw: unknown): PaymentMethod {
 export const DEFAULT_STORE_SETTINGS: StoreSettings = {
   id: 1,
   announcements: [
+    'FREE shipping on orders ₹599 and above',
     'Extra 25% OFF on Online Prepaid Orders (UPI, Cards, Netbanking)',
     `Need help? WhatsApp Enquiry ${SITE_CONFIG.phoneDisplay}`,
-    'Fast Delivery Across India · Free Delivery Above ₹499',
   ],
   prepaid_discount_percent: 25,
   prepaid_eligible_categories: [
@@ -77,8 +80,9 @@ export const DEFAULT_STORE_SETTINGS: StoreSettings = {
     'Home Gadgets',
   ],
   prepaid_max_discount: null,
-  shipping_charge: 49,
-  free_shipping_limit: 499,
+  shipping_charge: 90,
+  free_shipping_limit: 599,
+  online_payment_enabled: false,
   cod_enabled: true,
   cod_max_order_value: 5000,
   whatsapp_number: SITE_CONFIG.phoneDisplay,
@@ -86,6 +90,28 @@ export const DEFAULT_STORE_SETTINGS: StoreSettings = {
   support_email: SITE_CONFIG.email,
   category_images: {},
   policies: {},
+  notification_settings: {
+    email_enabled: true,
+    owner_emails: [SITE_CONFIG.email],
+    live_alerts_enabled: true,
+    push_enabled: true,
+    telegram_enabled: true,
+  },
+  post_purchase_coupon_settings: {
+    enabled: true,
+    threshold: 500,
+    discount_type: 'flat',
+    discount_value: 50,
+    max_discount: 150,
+    min_order: 500,
+    validity_days: 30,
+    activation_timing: 'immediately',
+    combine_with_prepaid: true,
+    whatsapp_enabled: true,
+    sms_enabled: true,
+    message_template:
+      'Thank you for your order {{2}} at Chennai Gadgets! Use code {{3}} for ₹{{4}} off your next order (min ₹{{5}}, valid till {{6}}). Shop: {{7}}',
+  },
 };
 
 export function clampDiscountPercent(pct: unknown): number {
@@ -198,19 +224,31 @@ export function calculateDualPricing(
 }
 
 /**
- * Compute coupon discount from live coupon rules in whole INR.
+ * Compute coupon discount from live coupon rules in whole INR against product subtotal
+ * (never applied to shipping, respects max_discount cap on both percent and flat types).
  */
 export function calculateCouponDiscount(
-  subtotal: number,
+  productSubtotal: number,
   coupon?: Coupon | null
 ): number {
   if (!coupon || !coupon.is_active) return 0;
-  if (coupon.expires_at && new Date(coupon.expires_at).getTime() < Date.now()) {
+  if (
+    coupon.status &&
+    coupon.status !== 'active' &&
+    coupon.status !== 'reserved'
+  ) {
     return 0;
   }
-  if (subtotal < (coupon.min_order ?? 0)) return 0;
+  const now = Date.now();
+  if (coupon.valid_from && new Date(coupon.valid_from).getTime() > now) {
+    return 0;
+  }
+  if (coupon.expires_at && new Date(coupon.expires_at).getTime() < now) {
+    return 0;
+  }
+  if (productSubtotal < (coupon.min_order ?? 0)) return 0;
 
-  const subtotalPaise = Math.max(0, Math.round(subtotal) * 100);
+  const subtotalPaise = Math.max(0, Math.round(productSubtotal) * 100);
   let discountPaise = 0;
 
   if (coupon.discount_type === 'flat') {
@@ -219,12 +257,16 @@ export function calculateCouponDiscount(
     discountPaise = Math.round(
       (subtotalPaise * Number(coupon.discount_value || 0)) / 100
     );
-    if (coupon.max_discount !== null && coupon.max_discount > 0) {
-      discountPaise = Math.min(discountPaise, Math.round(coupon.max_discount * 100));
-    }
   }
 
-  return Math.min(Math.round(subtotal), Math.max(0, Math.round(discountPaise / 100)));
+  if (coupon.max_discount !== null && coupon.max_discount > 0) {
+    discountPaise = Math.min(discountPaise, Math.round(coupon.max_discount * 100));
+  }
+
+  return Math.min(
+    Math.round(productSubtotal),
+    Math.max(0, Math.round(discountPaise / 100))
+  );
 }
 
 /**
@@ -300,6 +342,7 @@ export function calculatePrepaidDiscount(
 /**
  * Shared cart/checkout/server totals calculator.
  * All totals are computed in integer rupees/paise identically on client and server.
+ * Flow: base subtotal -> prepaid discount (when online) -> coupon discount -> shipping check against threshold (default ₹599).
  */
 export function calculateOrderTotals(params: {
   items: CartItem[];
@@ -314,31 +357,55 @@ export function calculateOrderTotals(params: {
     0
   );
 
-  const couponDiscount = calculateCouponDiscount(subtotal, params.coupon);
+  const isOnline = isOnlinePaymentMethod(params.paymentMethod);
   const prepaidDiscount = calculatePrepaidDiscount(
     params.items,
-    couponDiscount,
+    0,
     settings,
     params.paymentMethod
   );
 
-  const discountAmount = couponDiscount + prepaidDiscount;
-  const afterDiscounts = Math.max(0, subtotal - discountAmount);
-  const deliveryCharge =
-    afterDiscounts === 0 || afterDiscounts >= (settings.free_shipping_limit ?? 0)
+  const subtotalAfterPrepaid = Math.max(0, subtotal - prepaidDiscount);
+  const canCombineWithPrepaid =
+    settings.post_purchase_coupon_settings?.combine_with_prepaid !== false;
+
+  const couponDiscount =
+    isOnline && !canCombineWithPrepaid && prepaidDiscount > 0
       ? 0
-      : Math.max(0, Math.round(settings.shipping_charge ?? 0));
+      : calculateCouponDiscount(subtotalAfterPrepaid, params.coupon);
+
+  const discountAmount = prepaidDiscount + couponDiscount;
+  const afterDiscounts = Math.max(0, subtotal - discountAmount);
+  const freeShippingLimit = Math.max(
+    0,
+    Math.round(settings.free_shipping_limit ?? DEFAULT_STORE_SETTINGS.free_shipping_limit)
+  );
+  const configuredShipping = Math.max(
+    0,
+    Math.round(settings.shipping_charge ?? DEFAULT_STORE_SETTINGS.shipping_charge)
+  );
+  const deliveryCharge =
+    afterDiscounts === 0 || afterDiscounts >= freeShippingLimit
+      ? 0
+      : configuredShipping;
 
   const total = afterDiscounts + deliveryCharge;
   const totalPaise = total * 100;
+  const amountForFreeShipping =
+    afterDiscounts === 0
+      ? freeShippingLimit
+      : Math.max(0, freeShippingLimit - afterDiscounts);
 
   return {
     subtotal,
     couponDiscount,
     prepaidDiscount,
     discountAmount,
+    productSubtotalAfterDiscounts: afterDiscounts,
     shippingCharge: deliveryCharge,
     deliveryCharge,
+    freeShippingLimit,
+    amountForFreeShipping,
     total,
     totalPaise,
     totalSavings: discountAmount,

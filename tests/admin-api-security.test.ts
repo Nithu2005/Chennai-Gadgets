@@ -7,6 +7,7 @@ const mockDelete = vi.fn();
 const mockUpload = vi.fn();
 
 vi.mock('@/lib/supabase/server', () => ({
+  createServiceRoleClient: () => null,
   createServerSupabaseClient: () => ({
     auth: {
       getUser: mockGetUser,

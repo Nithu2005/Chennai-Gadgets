@@ -15,6 +15,10 @@ import {
   Tag,
   Trash2,
 } from 'lucide-react';
+import {
+  ShippingCostDisplay,
+  ShippingProgressBar,
+} from '@/components/ShippingProgressBar';
 import { StoreHeader } from '@/components/StoreHeader';
 import { TrustFooter } from '@/components/TrustFooter';
 import { useCart } from '@/context/CartContext';
@@ -43,7 +47,16 @@ export default function CartPage() {
   const [appliedCoupon, setAppliedCoupon] = useState<Coupon | null>(null);
   const [couponLoading, setCouponLoading] = useState(false);
   const [couponMessage, setCouponMessage] = useState<string | null>(null);
-  const [paymentPreview, setPaymentPreview] = useState<PaymentMethod>('online');
+  const onlineEnabled = Boolean(settings.online_payment_enabled);
+  const [paymentPreview, setPaymentPreview] = useState<PaymentMethod>(
+    onlineEnabled ? 'online' : 'cod'
+  );
+
+  useEffect(() => {
+    if (!onlineEnabled && paymentPreview === 'online') {
+      setPaymentPreview('cod');
+    }
+  }, [onlineEnabled, paymentPreview]);
 
   useEffect(() => {
     try {
@@ -70,10 +83,20 @@ export default function CartPage() {
     setCouponMessage(null);
     setCouponLoading(true);
     try {
+      const preCoupon = calculateOrderTotals({
+        items,
+        coupon: null,
+        settings,
+        paymentMethod: paymentPreview,
+      });
       const res = await fetch('/api/coupons/validate', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ code: couponInput, subtotal: totals.subtotal }),
+        body: JSON.stringify({
+          code: couponInput,
+          subtotal: preCoupon.productSubtotalAfterDiscounts,
+          isOnline: paymentPreview === 'online',
+        }),
       });
       const data = await res.json();
       if (!res.ok) {
@@ -82,7 +105,11 @@ export default function CartPage() {
         return;
       }
       setAppliedCoupon(data.coupon as Coupon);
-      setCouponMessage(`Coupon ${data.coupon.code} applied!`);
+      setCouponMessage(
+        data.notice
+          ? `Coupon ${data.coupon.code} applied! (${data.notice})`
+          : `Coupon ${data.coupon.code} applied!`
+      );
       try {
         window.localStorage.setItem('cg_coupon_code', data.coupon.code);
       } catch {
@@ -250,8 +277,18 @@ export default function CartPage() {
             <aside className="lg:col-span-5 rounded-2xl border border-rg-border bg-white p-5 sm:p-6 space-y-4">
               <h2 className="font-heading text-lg font-bold text-rg-rosewood">Price Breakdown</h2>
 
+              <ShippingProgressBar
+                productSubtotalAfterDiscounts={totals.productSubtotalAfterDiscounts}
+                freeShippingLimit={totals.freeShippingLimit}
+                shippingCharge={totals.shippingCharge}
+                amountForFreeShipping={totals.amountForFreeShipping}
+              />
+
               {/* Coupon Form */}
               <form onSubmit={handleApplyCoupon} className="space-y-1.5">
+                <label className="block text-xs font-bold text-rg-rosewood">
+                  Have a coupon?
+                </label>
                 <div className="flex gap-2">
                   <div className="relative flex-1">
                     <Tag className="w-3.5 h-3.5 text-rg-muted-on-white absolute left-3 top-1/2 -translate-y-1/2" />
@@ -259,7 +296,7 @@ export default function CartPage() {
                       type="text"
                       value={couponInput}
                       onChange={(e) => setCouponInput(e.target.value.toUpperCase())}
-                      placeholder="Coupon code"
+                      placeholder="Enter coupon code"
                       className="w-full pl-8 pr-3 py-2 rounded-xl border border-rg-border bg-rg-blush/50 text-xs font-semibold uppercase text-rg-rosewood"
                     />
                   </div>
@@ -293,58 +330,57 @@ export default function CartPage() {
                 )}
               </form>
 
-              {/* Toggle Preview: Online Prepaid vs COD */}
-              <div className="grid grid-cols-2 gap-2 rounded-xl bg-rg-blush p-1 border border-rg-border text-xs font-bold">
-                <button
-                  type="button"
-                  onClick={() => setPaymentPreview('online')}
-                  className={`py-2 rounded-lg transition-colors ${
-                    paymentPreview === 'online'
-                      ? 'bg-rg-primary text-white'
-                      : 'text-rg-muted-on-white'
-                  }`}
-                >
-                  Pay Online ({settings.prepaid_discount_percent}% OFF)
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setPaymentPreview('cod')}
-                  className={`py-2 rounded-lg transition-colors ${
-                    paymentPreview === 'cod'
-                      ? 'bg-rg-primary text-white'
-                      : 'text-rg-muted-on-white'
-                  }`}
-                >
-                  Cash on Delivery
-                </button>
-              </div>
+              {/* Toggle Preview: Online Prepaid vs COD (shown only when online payments are enabled) */}
+              {onlineEnabled && (
+                <div className="grid grid-cols-2 gap-2 rounded-xl bg-rg-blush p-1 border border-rg-border text-xs font-bold">
+                  <button
+                    type="button"
+                    onClick={() => setPaymentPreview('online')}
+                    className={`py-2 rounded-lg transition-colors ${
+                      paymentPreview === 'online'
+                        ? 'bg-rg-primary text-white'
+                        : 'text-rg-muted-on-white'
+                    }`}
+                  >
+                    Pay Online ({settings.prepaid_discount_percent}% OFF)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setPaymentPreview('cod')}
+                    className={`py-2 rounded-lg transition-colors ${
+                      paymentPreview === 'cod'
+                        ? 'bg-rg-primary text-white'
+                        : 'text-rg-muted-on-white'
+                    }`}
+                  >
+                    Cash on Delivery
+                  </button>
+                </div>
+              )}
 
               <div className="space-y-2 text-sm border-b border-rg-border pb-4">
                 <div className="flex justify-between text-rg-muted-on-white">
                   <span>Subtotal ({totalItems} items)</span>
                   <span>{formatINR(totals.subtotal)}</span>
                 </div>
-                {totals.couponDiscount > 0 && (
-                  <div className="flex justify-between text-emerald-700 font-semibold">
-                    <span>Coupon ({appliedCoupon?.code})</span>
-                    <span>-{formatINR(totals.couponDiscount)}</span>
-                  </div>
-                )}
                 {totals.prepaidDiscount > 0 && (
                   <div className="flex justify-between text-emerald-700 font-bold">
                     <span>Prepaid Discount ({settings.prepaid_discount_percent}%)</span>
                     <span>-{formatINR(totals.prepaidDiscount)}</span>
                   </div>
                 )}
+                {totals.couponDiscount > 0 && (
+                  <div className="flex justify-between text-emerald-700 font-semibold">
+                    <span>Coupon ({appliedCoupon?.code})</span>
+                    <span>-{formatINR(totals.couponDiscount)}</span>
+                  </div>
+                )}
                 <div className="flex justify-between text-rg-muted-on-white">
-                  <span>Delivery</span>
-                  <span>
-                    {totals.shippingCharge === 0 ? (
-                      <span className="text-emerald-700 font-bold">FREE</span>
-                    ) : (
-                      formatINR(totals.shippingCharge)
-                    )}
-                  </span>
+                  <span>Shipping</span>
+                  <ShippingCostDisplay
+                    configuredShippingCharge={settings.shipping_charge}
+                    appliedShippingCharge={totals.shippingCharge}
+                  />
                 </div>
               </div>
 

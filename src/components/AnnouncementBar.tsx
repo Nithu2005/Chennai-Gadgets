@@ -8,9 +8,9 @@ interface AnnouncementBarProps {
 }
 
 const DEFAULT_ANNOUNCEMENTS = [
+  'FREE shipping on orders ₹599 and above',
   'Extra 25% OFF on Online Prepaid Orders (UPI, Cards, Netbanking)',
   'Need help? WhatsApp Enquiry 7305142434',
-  'Fast Delivery across India · Cash on Delivery Available',
 ];
 
 export function AnnouncementBar({ announcements }: AnnouncementBarProps) {

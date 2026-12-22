@@ -23,6 +23,7 @@ export interface CheckoutInput {
   couponCode: string;
   paymentMethod: PaymentMethod;
   marketingConsent: boolean;
+  consentMessages: boolean;
   userId: string | null;
   expectedTotal?: number | null;
   items: Array<{ productId: string; quantity: number }>;
@@ -91,7 +92,8 @@ export function validateCheckoutInput(
   const couponCode =
     typeof b.couponCode === 'string' ? b.couponCode.trim().toUpperCase() : '';
   const paymentMethod = normalizePaymentMethod(b.paymentMethod);
-  const marketingConsent = Boolean(b.marketingConsent);
+  const consentMessages = Boolean(b.consentMessages ?? b.marketingConsent);
+  const marketingConsent = consentMessages || Boolean(b.marketingConsent);
   const userId = typeof b.userId === 'string' && b.userId ? b.userId : null;
   const expectedTotal =
     typeof b.expectedTotal === 'number' && Number.isFinite(b.expectedTotal)
@@ -157,6 +159,7 @@ export function validateCheckoutInput(
       couponCode,
       paymentMethod,
       marketingConsent,
+      consentMessages,
       userId,
       expectedTotal,
       items,
@@ -165,20 +168,16 @@ export function validateCheckoutInput(
 }
 
 /**
- * Rate limit COD requests per IP and per phone (max 5 requests per 15 min window).
+ * Generic rate limiter backed by public.checkout_rate_limits (with in-memory fallback).
  */
-export async function enforceCodRateLimit(params: {
-  ip: string;
-  phone: string;
+export async function enforceKeyedRateLimit(params: {
+  keys: string[];
+  maxAttempts: number;
+  windowMs: number;
+  errorMessage: string;
 }): Promise<{ ok: true } | { ok: false; error: string }> {
-  const keys = [`cod:phone:${params.phone}`];
-  if (params.ip && params.ip !== 'unknown') {
-    keys.push(`cod:ip:${params.ip}`);
-  }
-
+  const { keys, maxAttempts, windowMs, errorMessage } = params;
   const now = Date.now();
-  const windowMs = 15 * 60 * 1000;
-  const maxAttempts = 5;
 
   const service = createServiceRoleClient();
   if (service) {
@@ -203,11 +202,7 @@ export async function enforceCodRateLimit(params: {
                 .update({ attempts: 1, window_start: new Date(now).toISOString() })
                 .eq('rate_key', key);
             } else if (row.attempts >= maxAttempts) {
-              return {
-                ok: false,
-                error:
-                  'Too many COD attempts from this number or network. Please wait a few minutes or pay online.',
-              };
+              return { ok: false, error: errorMessage };
             } else {
               await service
                 .from('checkout_rate_limits')
@@ -229,16 +224,52 @@ export async function enforceCodRateLimit(params: {
     if (!entry || now > entry.resetAt) {
       inMemoryRateLimit.set(key, { count: 1, resetAt: now + windowMs });
     } else if (entry.count >= maxAttempts) {
-      return {
-        ok: false,
-        error:
-          'Too many COD attempts from this number or network. Please wait a few minutes or pay online.',
-      };
+      return { ok: false, error: errorMessage };
     } else {
       entry.count += 1;
     }
   }
   return { ok: true };
+}
+
+/**
+ * Rate limit COD requests per IP and per phone (max 5 requests per 15 min window).
+ */
+export async function enforceCodRateLimit(params: {
+  ip: string;
+  phone: string;
+}): Promise<{ ok: true } | { ok: false; error: string }> {
+  const keys = [`cod:phone:${params.phone}`];
+  if (params.ip && params.ip !== 'unknown') {
+    keys.push(`cod:ip:${params.ip}`);
+  }
+  return enforceKeyedRateLimit({
+    keys,
+    maxAttempts: 5,
+    windowMs: 15 * 60 * 1000,
+    errorMessage:
+      'Too many COD attempts from this number or network. Please wait a few minutes or pay online.',
+  });
+}
+
+/**
+ * Rate limit public order tracking lookups (max 15 attempts per 15 min window)
+ * to block enumeration / brute force of order numbers & phones.
+ */
+export async function enforceTrackRateLimit(params: {
+  ip: string;
+  orderNumber: string;
+}): Promise<{ ok: true } | { ok: false; error: string }> {
+  const keys = [`track:order:${params.orderNumber}`];
+  if (params.ip && params.ip !== 'unknown') {
+    keys.push(`track:ip:${params.ip}`);
+  }
+  return enforceKeyedRateLimit({
+    keys,
+    maxAttempts: 15,
+    windowMs: 15 * 60 * 1000,
+    errorMessage: 'Too many order lookup attempts. Please wait a few minutes before retrying.',
+  });
 }
 
 /**
@@ -387,15 +418,26 @@ export async function computeAuthoritativeOrder(input: CheckoutInput) {
 
   let coupon: Coupon | null = null;
   if (input.couponCode) {
-    const { data: couponRow } = await service
-      .from('coupons')
-      .select('*')
-      .ilike('code', input.couponCode)
-      .eq('is_active', true)
-      .maybeSingle();
-    if (couponRow) {
-      coupon = couponRow as Coupon;
+    const { validateCouponForCheckout } = await import('@/lib/coupons/post-purchase');
+    const preCouponTotals = calculateOrderTotals({
+      items: cartItems,
+      coupon: null,
+      settings,
+      paymentMethod: input.paymentMethod,
+    });
+    const check = await validateCouponForCheckout({
+      service,
+      code: input.couponCode,
+      phone: input.phone,
+      requirePhoneMatch: true,
+      productSubtotal: preCouponTotals.productSubtotalAfterDiscounts,
+      isOnlinePayment: input.paymentMethod === 'online',
+      settings,
+    });
+    if (!check.ok || !check.coupon) {
+      throw new Error(check.error || 'Invalid coupon code.');
     }
+    coupon = check.coupon;
   }
 
   const totals = calculateOrderTotals({
@@ -440,6 +482,7 @@ export async function computeAuthoritativeOrder(input: CheckoutInput) {
   return {
     service,
     settings,
+    coupon,
     couponCode: coupon ? coupon.code : '',
     snapshots,
     totals,

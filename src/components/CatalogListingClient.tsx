@@ -222,10 +222,20 @@ export function CatalogListingClient({
   }, [persistCatalogState]);
 
   const baseScopeProducts = useMemo(() => {
+    const allowedSet = allowedCategories
+      ? new Set(allowedCategories.map((c) => c.toLowerCase()))
+      : null;
+    const seenIds = new Set<string>();
     return products.filter((p) => {
-      if (fixedCategory && p.category !== fixedCategory) return false;
-      if (allowedCategories && !allowedCategories.includes(p.category)) return false;
+      if (seenIds.has(p.id)) return false;
+      const cat = (p.category || '').trim().toLowerCase();
+      const sub = (p.sub_category || '').trim().toLowerCase();
+      if (fixedCategory && cat !== fixedCategory.toLowerCase()) return false;
+      if (allowedSet && !allowedSet.has(cat) && !(sub && allowedSet.has(sub))) {
+        return false;
+      }
       if (initialTag && !p.tags.includes(initialTag)) return false;
+      seenIds.add(p.id);
       return true;
     });
   }, [products, fixedCategory, allowedCategories, initialTag]);
@@ -528,41 +538,83 @@ export function CatalogListingClient({
             )}
           </div>
 
-          {(isAllWatches ||
-            fixedCategory === "Men's Watches" ||
-            fixedCategory === "Women's Watches") && (
-            <div className="flex items-center gap-2 flex-wrap">
-              <Link
-                href="/watches"
-                className={`px-3.5 py-1.5 rounded-full text-xs font-bold transition-colors ${
-                  isAllWatches
-                    ? 'bg-rg-primary text-white'
-                    : 'bg-rg-tile text-rg-rosewood border border-rg-border hover:border-rg-accent'
-                }`}
-              >
-                All Watches
-              </Link>
-              <Link
-                href="/men-watches"
-                className={`px-3.5 py-1.5 rounded-full text-xs font-bold transition-colors ${
-                  fixedCategory === "Men's Watches"
-                    ? 'bg-rg-primary text-white'
-                    : 'bg-rg-tile text-rg-rosewood border border-rg-border hover:border-rg-accent'
-                }`}
-              >
-                Men&apos;s Watches
-              </Link>
-              <Link
-                href="/women-watches"
-                className={`px-3.5 py-1.5 rounded-full text-xs font-bold transition-colors ${
-                  fixedCategory === "Women's Watches"
-                    ? 'bg-rg-primary text-white'
-                    : 'bg-rg-tile text-rg-rosewood border border-rg-border hover:border-rg-accent'
-                }`}
-              >
-                Women&apos;s Watches
-              </Link>
+          {isAllWatches ? (
+            <div
+              role="group"
+              aria-label="Filter watch sub-categories"
+              className="flex items-center gap-2 flex-wrap"
+            >
+              {(
+                [
+                  { label: 'All', value: 'All' },
+                  { label: "Men's", value: "Men's Watches" },
+                  { label: "Women's", value: "Women's Watches" },
+                  { label: 'Smart Watches', value: 'Smart Watches' },
+                ] as const
+              ).map((chip) => {
+                const active = selectedCategory === chip.value;
+                return (
+                  <button
+                    key={chip.value}
+                    type="button"
+                    onClick={() => {
+                      setSelectedCategory(chip.value);
+                      setPage(1);
+                    }}
+                    className={`px-4 py-1.5 rounded-full text-xs font-bold transition-colors ${
+                      active
+                        ? 'bg-rg-primary text-white'
+                        : 'bg-rg-tile text-rg-rosewood border border-rg-border hover:border-rg-accent'
+                    }`}
+                  >
+                    {chip.label}
+                  </button>
+                );
+              })}
             </div>
+          ) : (
+            (fixedCategory === "Men's Watches" ||
+              fixedCategory === "Women's Watches" ||
+              fixedCategory === 'Smart Watches') && (
+              <div className="flex items-center gap-2 flex-wrap">
+                <Link
+                  href="/watches"
+                  className="px-3.5 py-1.5 rounded-full text-xs font-bold transition-colors bg-rg-tile text-rg-rosewood border border-rg-border hover:border-rg-accent"
+                >
+                  All Watches
+                </Link>
+                <Link
+                  href="/men-watches"
+                  className={`px-3.5 py-1.5 rounded-full text-xs font-bold transition-colors ${
+                    fixedCategory === "Men's Watches"
+                      ? 'bg-rg-primary text-white'
+                      : 'bg-rg-tile text-rg-rosewood border border-rg-border hover:border-rg-accent'
+                  }`}
+                >
+                  Men&apos;s Watches
+                </Link>
+                <Link
+                  href="/women-watches"
+                  className={`px-3.5 py-1.5 rounded-full text-xs font-bold transition-colors ${
+                    fixedCategory === "Women's Watches"
+                      ? 'bg-rg-primary text-white'
+                      : 'bg-rg-tile text-rg-rosewood border border-rg-border hover:border-rg-accent'
+                  }`}
+                >
+                  Women&apos;s Watches
+                </Link>
+                <Link
+                  href="/smart-watches"
+                  className={`px-3.5 py-1.5 rounded-full text-xs font-bold transition-colors ${
+                    fixedCategory === 'Smart Watches'
+                      ? 'bg-rg-primary text-white'
+                      : 'bg-rg-tile text-rg-rosewood border border-rg-border hover:border-rg-accent'
+                  }`}
+                >
+                  Smart Watches
+                </Link>
+              </div>
+            )
           )}
 
           {isAudioCombined && (

@@ -1,4 +1,21 @@
-import { MAX_PRODUCT_IMAGES } from '@/lib/constants';
+import {
+  LEGACY_MAX_VIDEO_DURATION_SECONDS,
+  LEGACY_MAX_VIDEO_SIZE_BYTES,
+  MAX_PRODUCT_IMAGES,
+  MAX_TOTAL_VIDEOS,
+  MAX_UPLOADED_VIDEOS,
+  MAX_VIDEO_DURATION_SECONDS,
+  MAX_VIDEO_MB,
+  MAX_VIDEO_SECONDS,
+  MAX_VIDEO_SIZE_BYTES,
+} from '@/lib/constants';
+import { checkProductCompliance } from '@/lib/compliance';
+import {
+  getYouTubeThumbnailUrl,
+  parseVideoLink,
+  VIMEO_VIDEO_ID_REGEX,
+  YOUTUBE_VIDEO_ID_REGEX,
+} from '@/lib/video/links';
 import {
   PRODUCT_CATEGORIES,
   PRODUCT_TAGS,
@@ -6,6 +23,8 @@ import {
   type ProductCategory,
   type ProductInput,
   type ProductSpecifications,
+  type ProductVideo,
+  type ProductVideoProvider,
   type WatchGender,
 } from '@/types/product';
 
@@ -13,6 +32,12 @@ export const ALLOWED_IMAGE_MIME_TYPES = [
   'image/jpeg',
   'image/png',
   'image/webp',
+] as const;
+
+export const ALLOWED_VIDEO_MIME_TYPES = [
+  'video/mp4',
+  'video/webm',
+  'video/quicktime',
 ] as const;
 
 export const MAX_IMAGE_SIZE_BYTES = 5 * 1024 * 1024; // 5 MB
@@ -214,8 +239,13 @@ export function normalizeProductRow(row: Record<string, unknown>): Product {
   };
 }
 
+export interface ValidateProductOptions {
+  existingUploadPaths?: Set<string>;
+}
+
 export function validateProductPayload(
-  raw: unknown
+  raw: unknown,
+  options?: ValidateProductOptions
 ): { ok: true; data: ProductInput } | { ok: false; error: string } {
   if (!raw || typeof raw !== 'object') {
     return { ok: false, error: 'Invalid request body.' };
@@ -238,6 +268,17 @@ export function validateProductPayload(
 
   if (name.length < 2 || name.length > 200) {
     return { ok: false, error: 'Product name must be between 2 and 200 characters.' };
+  }
+
+  const parsedSpecifications = normalizeSpecifications(body.specifications);
+  const compliance = checkProductCompliance({
+    name,
+    brand,
+    description,
+    specifications: parsedSpecifications,
+  });
+  if (!compliance.ok) {
+    return { ok: false, error: compliance.error };
   }
 
   const parsedPrice =
@@ -406,6 +447,15 @@ export function validateProductPayload(
 
   const specifications = normalizeSpecifications(body.specifications);
 
+  let videos: ProductVideo[] = [];
+  if (body.videos !== undefined) {
+    const parsedVideos = validateProductVideosPayload(body.videos, options);
+    if (!parsedVideos.ok) {
+      return { ok: false, error: parsedVideos.error };
+    }
+    videos = parsedVideos.data;
+  }
+
   return {
     ok: true,
     data: {
@@ -422,6 +472,7 @@ export function validateProductPayload(
       image_url: primaryImage,
       extra_images,
       images,
+      videos,
       specifications,
       warranty,
       tags,
@@ -432,4 +483,232 @@ export function validateProductPayload(
       in_stock,
     },
   };
+}
+
+/**
+ * Inspect the first bytes of a video file (browser Uint8Array or server Buffer)
+ * to confirm valid MP4/MOV (`ftyp`, `moov`, `mdat`, `wide`, `free`, etc.) or WebM (`\x1A\x45\xDF\xA3`).
+ * Blocks disguised files such as PDF (`%PDF-`), HTML, or ZIP renamed to `.mp4`.
+ */
+export function hasValidVideoMagicBytes(bytes: Uint8Array): boolean {
+  if (!bytes || bytes.length < 12) return false;
+  // Block obvious PDF / HTML / SVG / ZIP / PE signatures
+  if (bytes[0] === 0x25 && bytes[1] === 0x50 && bytes[2] === 0x44 && bytes[3] === 0x46) {
+    return false; // %PDF
+  }
+  // WebM / EBML: 1A 45 DF A3
+  if (bytes[0] === 0x1a && bytes[1] === 0x45 && bytes[2] === 0xdf && bytes[3] === 0xa3) {
+    return true;
+  }
+  // ISO Base Media (MP4 / QuickTime MOV): 4-byte atom box at bytes[4..7]
+  const box = String.fromCharCode(bytes[4], bytes[5], bytes[6], bytes[7]);
+  return ['ftyp', 'moov', 'mdat', 'wide', 'free', 'skip', 'pnot', 'uuid'].includes(box);
+}
+
+export function validateProductVideosPayload(
+  raw: unknown,
+  options?: ValidateProductOptions
+): { ok: true; data: ProductVideo[] } | { ok: false; error: string } {
+  if (!Array.isArray(raw)) {
+    return { ok: false, error: 'Videos list must be an array.' };
+  }
+  if (raw.length > MAX_TOTAL_VIDEOS) {
+    return {
+      ok: false,
+      error: `Maximum ${MAX_TOTAL_VIDEOS} videos per product (up to ${MAX_UPLOADED_VIDEOS} uploaded files).`,
+    };
+  }
+
+  let uploadCount = 0;
+  const normalized: ProductVideo[] = [];
+
+  for (let i = 0; i < raw.length; i += 1) {
+    const entry = raw[i];
+    if (!entry || typeof entry !== 'object') {
+      return { ok: false, error: `Video #${i + 1} has invalid data.` };
+    }
+    const v = entry as Record<string, unknown>;
+    const rawProvider =
+      typeof v.provider === 'string' && v.provider.trim()
+        ? v.provider.trim().toLowerCase()
+        : 'upload';
+
+    if (
+      rawProvider !== 'upload' &&
+      rawProvider !== 'youtube' &&
+      rawProvider !== 'vimeo' &&
+      rawProvider !== 'file'
+    ) {
+      return { ok: false, error: `Video #${i + 1} has an unsupported provider.` };
+    }
+
+    const provider = rawProvider as ProductVideoProvider;
+    const poster_url = typeof v.poster_url === 'string' ? v.poster_url.trim() : '';
+    if (poster_url && !isSafeImageUrl(poster_url)) {
+      return { ok: false, error: `Video #${i + 1} cover image URL is invalid.` };
+    }
+
+    if (provider === 'youtube') {
+      let externalId =
+        typeof v.external_id === 'string' ? v.external_id.trim() : '';
+      if (!externalId && typeof v.external_url === 'string') {
+        const parsedLink = parseVideoLink(v.external_url);
+        if (parsedLink.ok && parsedLink.provider === 'youtube') {
+          externalId = parsedLink.externalId;
+        }
+      }
+      if (!YOUTUBE_VIDEO_ID_REGEX.test(externalId)) {
+        return {
+          ok: false,
+          error: `Video #${i + 1} has an invalid YouTube video ID.`,
+        };
+      }
+      normalized.push({
+        id: typeof v.id === 'string' && v.id ? v.id : `vid-${i}`,
+        provider: 'youtube',
+        external_id: externalId,
+        external_url: null,
+        storage_path: null,
+        public_url: '',
+        poster_url: poster_url || getYouTubeThumbnailUrl(externalId),
+        duration_seconds: null,
+        size_bytes: null,
+        mime_type: null,
+        position: i,
+      });
+      continue;
+    }
+
+    if (provider === 'vimeo') {
+      let externalId =
+        typeof v.external_id === 'string' ? v.external_id.trim() : '';
+      if (!externalId && typeof v.external_url === 'string') {
+        const parsedLink = parseVideoLink(v.external_url);
+        if (parsedLink.ok && parsedLink.provider === 'vimeo') {
+          externalId = parsedLink.externalId;
+        }
+      }
+      if (!VIMEO_VIDEO_ID_REGEX.test(externalId)) {
+        return {
+          ok: false,
+          error: `Video #${i + 1} has an invalid Vimeo video ID.`,
+        };
+      }
+      normalized.push({
+        id: typeof v.id === 'string' && v.id ? v.id : `vid-${i}`,
+        provider: 'vimeo',
+        external_id: externalId,
+        external_url: null,
+        storage_path: null,
+        public_url: '',
+        poster_url,
+        duration_seconds: null,
+        size_bytes: null,
+        mime_type: null,
+        position: i,
+      });
+      continue;
+    }
+
+    if (provider === 'file') {
+      const candidateUrl =
+        (typeof v.external_url === 'string' ? v.external_url.trim() : '') ||
+        (typeof v.public_url === 'string' ? v.public_url.trim() : '');
+      const parsedLink = parseVideoLink(candidateUrl);
+      if (!parsedLink.ok || parsedLink.provider !== 'file') {
+        return {
+          ok: false,
+          error:
+            'Only YouTube, Vimeo or direct .mp4 / .webm links are supported.',
+        };
+      }
+      normalized.push({
+        id: typeof v.id === 'string' && v.id ? v.id : `vid-${i}`,
+        provider: 'file',
+        external_id: null,
+        external_url: parsedLink.externalUrl,
+        storage_path: null,
+        public_url: parsedLink.externalUrl,
+        poster_url,
+        duration_seconds: null,
+        size_bytes: null,
+        mime_type: parsedLink.mimeType,
+        position: i,
+      });
+      continue;
+    }
+
+    // provider === 'upload'
+    uploadCount += 1;
+    if (uploadCount > MAX_UPLOADED_VIDEOS) {
+      return {
+        ok: false,
+        error: `Maximum ${MAX_UPLOADED_VIDEOS} uploaded videos per product. You can still add a YouTube, Vimeo, or direct link.`,
+      };
+    }
+
+    const storage_path =
+      typeof v.storage_path === 'string' ? v.storage_path.trim() : '';
+    const public_url =
+      typeof v.public_url === 'string' ? v.public_url.trim() : '';
+    const mime_type =
+      typeof v.mime_type === 'string' ? v.mime_type.trim().toLowerCase() : '';
+    const size_bytes = Math.round(Number(v.size_bytes) || 0);
+    const duration_seconds = Number(Number(v.duration_seconds || 0).toFixed(2));
+
+    if (!storage_path || !public_url || !isSafeImageUrl(public_url)) {
+      return { ok: false, error: `Video #${i + 1} URL or storage path is missing.` };
+    }
+    if (!(ALLOWED_VIDEO_MIME_TYPES as readonly string[]).includes(mime_type)) {
+      return {
+        ok: false,
+        error: `Video #${i + 1} format (${mime_type || 'unknown'}) is not supported. Use MP4, WebM, or MOV.`,
+      };
+    }
+
+    // Allow legacy saved uploads (> 20 MB or > 30s) to stay intact when editing an existing product,
+    // while strictly enforcing 20 MB and 30s limits on any new upload.
+    const isExistingSavedUpload = Boolean(
+      options?.existingUploadPaths?.has(storage_path)
+    );
+    const maxAllowedBytes = isExistingSavedUpload
+      ? LEGACY_MAX_VIDEO_SIZE_BYTES
+      : MAX_VIDEO_SIZE_BYTES;
+    const maxAllowedSeconds = isExistingSavedUpload
+      ? LEGACY_MAX_VIDEO_DURATION_SECONDS
+      : MAX_VIDEO_DURATION_SECONDS;
+
+    if (size_bytes <= 0 || size_bytes > maxAllowedBytes) {
+      return {
+        ok: false,
+        error: `Video #${i + 1} exceeds the ${MAX_VIDEO_MB} MB size limit.`,
+      };
+    }
+    if (
+      !Number.isFinite(duration_seconds) ||
+      duration_seconds < 0 ||
+      duration_seconds > maxAllowedSeconds
+    ) {
+      return {
+        ok: false,
+        error: `Video #${i + 1} exceeds the ${MAX_VIDEO_SECONDS} second limit.`,
+      };
+    }
+
+    normalized.push({
+      id: typeof v.id === 'string' && v.id ? v.id : `vid-${i}`,
+      provider: 'upload',
+      external_id: null,
+      external_url: null,
+      storage_path,
+      public_url,
+      poster_url,
+      duration_seconds,
+      size_bytes,
+      mime_type,
+      position: i,
+    });
+  }
+
+  return { ok: true, data: normalized };
 }

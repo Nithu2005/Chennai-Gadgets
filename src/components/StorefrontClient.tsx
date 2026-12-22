@@ -203,7 +203,7 @@ export function StorefrontClient({
               <NewArrivalsCarousel products={newArrivals} />
             </div>
 
-            {/* 4. Shop by Category (Static 3x2 grid, white circle visuals, #FBE6DD tiles, #A24F5A pressed border) */}
+            {/* 4. Shop by Category (Static 3x2 grid, big 14px-radius square realistic product photos, #FBE6DD tiles, #A24F5A pressed border) */}
             <section aria-label="Shop by Category" className="space-y-4">
               <div className="flex items-center justify-between">
                 <h2 className="font-heading text-lg sm:text-2xl font-bold text-rg-rosewood">
@@ -217,26 +217,37 @@ export function StorefrontClient({
                 </Link>
               </div>
 
-              <div className="grid grid-cols-3 gap-[10px] sm:gap-4">
+              <div className="grid grid-cols-3 gap-2 sm:gap-4">
                 {HOME_CATEGORY_TILES.map((tile) => (
                   <Link
                     key={tile.href}
                     href={tile.href}
-                    className="group w-full flex flex-col items-center justify-start gap-1.5 sm:gap-2 rounded-2xl bg-[#FBE6DD] border border-[#F0D5CB] hover:border-[#A24F5A] active:bg-[#F3D5C8] active:border-[#A24F5A] active:ring-1 active:ring-[#A24F5A] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A24F5A] text-rg-rosewood hover:text-rg-accent pt-2 px-1.5 pb-2 sm:p-3.5 text-center shadow-xs transition-all"
+                    className="group w-full flex flex-col items-center justify-start gap-1.5 sm:gap-2.5 rounded-2xl bg-[#FBE6DD] border border-[#F0D5CB] hover:border-[#A24F5A] active:bg-[#F3D5C8] active:border-[#A24F5A] active:ring-1 active:ring-[#A24F5A] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A24F5A] text-rg-rosewood hover:text-rg-accent p-1 pb-2 sm:p-2 sm:pb-3 text-center shadow-xs transition-all"
                   >
                     <CategoryVisual
                       category={tile.category}
                       customImageUrl={settings.category_images?.[tile.category]}
-                      variant="circle"
-                      className="w-[84px] h-[84px] md:w-24 md:h-24 lg:w-28 lg:h-28"
+                      variant="square"
+                      className="w-full md:max-w-[130px] lg:max-w-[160px] mx-auto aspect-square"
                     />
-                    <span className="text-[13px] sm:text-sm font-semibold leading-tight line-clamp-2 min-h-[2.1rem] sm:min-h-[2.4rem] flex items-center justify-center px-0.5">
+                    <span className="text-[13px] font-semibold leading-tight line-clamp-2 min-h-[2.1rem] sm:min-h-[2.25rem] flex items-center justify-center px-0.5">
                       {tile.category}
                     </span>
                   </Link>
                 ))}
               </div>
             </section>
+
+            {/* Slim Free Shipping Strip directly under Shop by Category */}
+            <div
+              aria-label="Free shipping offer"
+              className="rounded-2xl bg-rg-rosewood text-white px-4 py-3 sm:px-6 flex items-center justify-center gap-2.5 text-center shadow-xs"
+            >
+              <Truck className="w-4 h-4 sm:w-5 sm:h-5 shrink-0 text-white" />
+              <span className="text-xs sm:text-sm font-bold tracking-wide">
+                Free shipping on orders ₹{settings.free_shipping_limit} and above
+              </span>
+            </div>
 
             {/* 5. Best Sellers (Shared continuous auto-scroll loop with Add/Buy Now + preserved position) */}
             {bestSellers.length > 0 && (

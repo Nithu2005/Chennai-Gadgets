@@ -35,7 +35,7 @@ export function FloatingWhatsAppButton() {
       }`}
     >
       <WhatsAppIcon className="w-6 h-6" />
-      <span className="hidden sm:inline text-sm font-bold pr-0.5">WhatsApp</span>
+      <span className="hidden sm:inline text-sm font-bold pr-0.5">Chat on WhatsApp</span>
     </a>
   );
 }

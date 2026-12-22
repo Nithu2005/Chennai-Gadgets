@@ -9,6 +9,7 @@ export function revalidateStorefrontPages(productIds: string[] = []) {
     '/new-arrivals',
     '/shop',
     '/watches',
+    '/all-watches',
     '/men-watches',
     '/women-watches',
     '/smart-watches',

@@ -1,6 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { PRODUCT_IMAGE_BUCKET } from '@/lib/constants';
+import { PRODUCT_IMAGE_BUCKET, PRODUCT_VIDEO_BUCKET } from '@/lib/constants';
 import { getSupabaseEnv } from '@/lib/supabase/env';
+import type { ProductVideo } from '@/types/product';
 
 /**
  * Extract the bucket-relative object path from a public Supabase Storage URL
@@ -92,4 +93,88 @@ export async function deleteUnusedProductImages(
     deletedPaths: error ? [] : pathsToRemove,
     error: error?.message ?? null,
   };
+}
+
+/**
+ * Extract relative path inside `product-videos` bucket from either a raw storage path
+ * or a Supabase public Storage URL.
+ */
+export function extractProductVideoPath(pathOrUrl: string): string | null {
+  if (!pathOrUrl || typeof pathOrUrl !== 'string') return null;
+  const trimmed = pathOrUrl.trim();
+  if (!trimmed) return null;
+
+  if (!/^https?:\/\//i.test(trimmed)) {
+    return trimmed.replace(/^\/+/, '');
+  }
+
+  try {
+    const parsed = new URL(trimmed);
+    const { url: configuredUrl } = getSupabaseEnv();
+    if (configuredUrl) {
+      const configuredHost = new URL(configuredUrl).hostname;
+      if (parsed.hostname !== configuredHost) {
+        return null;
+      }
+    }
+    const marker = `/storage/v1/object/public/${PRODUCT_VIDEO_BUCKET}/`;
+    const idx = parsed.pathname.indexOf(marker);
+    if (idx === -1) return null;
+    return decodeURIComponent(parsed.pathname.slice(idx + marker.length)).replace(/^\/+/, '') || null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Remove removed/orphaned product videos from `product-videos` AND their cover posters
+ * from `product-images` so zero orphan files remain in Storage.
+ */
+export async function deleteUnusedProductVideos(
+  supabase: SupabaseClient,
+  videos: Array<
+    Pick<ProductVideo, 'storage_path' | 'public_url' | 'poster_url'> & {
+      provider?: ProductVideo['provider'];
+    }
+  >
+) {
+  if (!videos.length) return;
+
+  let stillReferencedPaths = new Set<string>();
+  let stillReferencedPosters = new Set<string>();
+
+  try {
+    const { data: rows } = await supabase
+      .from('product_videos')
+      .select('storage_path, poster_url');
+    for (const r of (rows ?? []) as Array<{ storage_path?: string | null; poster_url?: string }>) {
+      if (r.storage_path) stillReferencedPaths.add(r.storage_path);
+      if (r.poster_url) stillReferencedPosters.add(r.poster_url);
+    }
+  } catch {
+    stillReferencedPaths = new Set();
+    stillReferencedPosters = new Set();
+  }
+
+  // Only uploaded videos own files inside the product-videos bucket (links never touch Storage video files)
+  const videoPathsToRemove = Array.from(
+    new Set(
+      videos
+        .filter((v) => !v.provider || v.provider === 'upload')
+        .map((v) => v.storage_path || extractProductVideoPath(v.public_url) || '')
+        .filter((p) => Boolean(p) && !stillReferencedPaths.has(p))
+    )
+  );
+
+  if (videoPathsToRemove.length > 0) {
+    await supabase.storage.from(PRODUCT_VIDEO_BUCKET).remove(videoPathsToRemove);
+  }
+
+  const posterUrlsToRemove = videos
+    .map((v) => v.poster_url?.trim() || '')
+    .filter((u) => Boolean(u) && !stillReferencedPosters.has(u));
+
+  if (posterUrlsToRemove.length > 0) {
+    await deleteUnusedProductImages(supabase, posterUrlsToRemove);
+  }
 }

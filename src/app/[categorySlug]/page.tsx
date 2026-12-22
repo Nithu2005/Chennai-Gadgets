@@ -1,6 +1,10 @@
 import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 import { CatalogListingClient } from '@/components/CatalogListingClient';
+import {
+  DEFAULT_CATEGORY_TREE,
+  getCategoryTreeMatchNames,
+} from '@/lib/categories';
 import { fetchPublicProducts } from '@/lib/products';
 import { fetchStoreSettings } from '@/lib/store-data';
 import type { ProductCategory } from '@/types/product';
@@ -12,10 +16,16 @@ interface CategoryRouteConfig {
   subtitle: string;
   breadcrumb: string;
   fixedCategory?: ProductCategory;
-  allowedCategories?: ProductCategory[];
+  allowedCategories?: string[];
   isAllWatches?: boolean;
   isAudioCombined?: boolean;
 }
+
+const ALL_WATCH_CATEGORIES = getCategoryTreeMatchNames('watches', DEFAULT_CATEGORY_TREE);
+const AUDIO_COMBINED_CATEGORIES = getCategoryTreeMatchNames(
+  'earbuds-headphones',
+  DEFAULT_CATEGORY_TREE
+);
 
 const CATEGORY_ROUTE_MAP: Record<string, CategoryRouteConfig> = {
   'men-watches': {
@@ -32,9 +42,16 @@ const CATEGORY_ROUTE_MAP: Record<string, CategoryRouteConfig> = {
   },
   watches: {
     title: 'All Watches',
-    subtitle: "Explore Men's Watches and Women's Watches.",
+    subtitle: "Explore Men's Watches, Women's Watches, Smart Watches & everyday timepieces.",
     breadcrumb: 'All Watches',
-    allowedCategories: ["Men's Watches", "Women's Watches"],
+    allowedCategories: ALL_WATCH_CATEGORIES,
+    isAllWatches: true,
+  },
+  'all-watches': {
+    title: 'All Watches',
+    subtitle: "Explore Men's Watches, Women's Watches, Smart Watches & everyday timepieces.",
+    breadcrumb: 'All Watches',
+    allowedCategories: ALL_WATCH_CATEGORIES,
     isAllWatches: true,
   },
   'smart-watches': {
@@ -47,7 +64,7 @@ const CATEGORY_ROUTE_MAP: Record<string, CategoryRouteConfig> = {
     title: 'Earbuds & Headphones',
     subtitle: 'True wireless earbuds, over-ear ANC headphones & crisp studio audio.',
     breadcrumb: 'Earbuds & Headphones',
-    allowedCategories: ['Earbuds', 'Headphones'],
+    allowedCategories: AUDIO_COMBINED_CATEGORIES,
     isAudioCombined: true,
   },
   earbuds: {

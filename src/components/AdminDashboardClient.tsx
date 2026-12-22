@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import Image from 'next/image';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
@@ -12,6 +12,7 @@ import {
   ArrowRight,
   ArrowUp,
   BarChart3,
+  Bell,
   Check,
   Download,
   ExternalLink,
@@ -32,13 +33,31 @@ import {
   Tag,
   Trash2,
   Users,
+  Volume2,
+  VolumeX,
   X,
 } from 'lucide-react';
+import {
+  isAlertableOrder,
+  useAdminLiveAlerts,
+} from '@/components/AdminLiveAlertsProvider';
+import { AdminCouponsManager } from '@/components/AdminCouponsManager';
+import {
+  AdminVideoUploader,
+  getVideoDraftDisplayTitle,
+  type AdminVideoDraft,
+} from '@/components/AdminVideoUploader';
 import { CategoryVisual, type DisplayCategory } from '@/components/CategoryIcons';
 import { StoreLogo, WhatsAppIcon } from '@/components/StoreLogo';
-import { MAX_PRODUCT_IMAGES } from '@/lib/constants';
+import {
+  MAX_PRODUCT_IMAGES,
+  MAX_TOTAL_VIDEOS,
+  VIDEO_STORAGE_WARNING_MB,
+} from '@/lib/constants';
+import { checkProductCompliance } from '@/lib/compliance';
 import { calculateDiscountPercent, formatINR } from '@/lib/format';
 import {
+  DEFAULT_STORE_SETTINGS,
   isOnlinePaymentMethod,
   normalizeOrderStatus,
   ORDER_STATUS_LABELS,
@@ -57,6 +76,7 @@ import {
   type Product,
   type ProductCategory,
   type ProductSpecifications,
+  type ProductVideo,
 } from '@/types/product';
 import type {
   Coupon,
@@ -81,6 +101,16 @@ type AdminTab =
   | 'pincodes'
   | 'settings';
 
+interface AdminOrderQueryState {
+  q?: string;
+  status?: string;
+  method?: string;
+  payment?: string;
+  from?: string;
+  to?: string;
+  page?: number;
+}
+
 interface AdminDashboardClientProps {
   ownerEmail: string;
   initialProducts: Product[];
@@ -91,6 +121,8 @@ interface AdminDashboardClientProps {
   initialCoupons: Coupon[];
   initialPincodes: ServiceablePincode[];
   initialSettings: StoreSettings;
+  initialTab?: AdminTab;
+  initialOrderQuery?: AdminOrderQueryState;
 }
 
 interface SpecRow {
@@ -150,18 +182,32 @@ export function AdminDashboardClient({
   initialCoupons,
   initialPincodes,
   initialSettings,
+  initialTab = 'dashboard',
+  initialOrderQuery,
 }: AdminDashboardClientProps) {
   const router = useRouter();
-  const [activeTab, setActiveTab] = useState<AdminTab>('dashboard');
+  const alerts = useAdminLiveAlerts();
+  const [activeTab, setActiveTab] = useState<AdminTab>(initialTab);
   const [bannerMsg, setBannerMsg] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
 
   // Store state slices
   const [products, setProducts] = useState<Product[]>(initialProducts);
   const [orders, setOrders] = useState<OrderRecord[]>(initialOrders);
-  const [customers] = useState<CustomerRecord[]>(initialCustomers);
+
+  useEffect(() => {
+    alerts?.seedInitialOrders(initialOrders);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  useEffect(() => {
+    if (alerts?.liveOrders && alerts.liveOrders.length > 0) {
+      setOrders(alerts.liveOrders);
+    }
+  }, [alerts?.liveOrders]);
+  const [customers, setCustomers] = useState<CustomerRecord[]>(initialCustomers);
   const [reviews, setReviews] = useState<Review[]>(initialReviews);
   const [banners, setBanners] = useState<HeroBanner[]>(initialBanners);
-  const [coupons, setCoupons] = useState<Coupon[]>(initialCoupons);
+  const [coupons] = useState<Coupon[]>(initialCoupons);
   const [pincodes, setPincodes] = useState<ServiceablePincode[]>(initialPincodes);
   const [settings, setSettings] = useState<StoreSettings>(initialSettings);
 
@@ -174,6 +220,8 @@ export function AdminDashboardClient({
   const [lowResWarning, setLowResWarning] = useState<string | null>(null);
   const [imageLimitMsg, setImageLimitMsg] = useState<string | null>(null);
   const [sessionUploadedUrls, setSessionUploadedUrls] = useState<string[]>([]);
+  const [videoDrafts, setVideoDrafts] = useState<AdminVideoDraft[]>([]);
+  const [sessionUploadedVideos, setSessionUploadedVideos] = useState<ProductVideo[]>([]);
   const [dragFileOver, setDragFileOver] = useState(false);
   const [draggedIdx, setDraggedIdx] = useState<number | null>(null);
   const [savingProduct, setSavingProduct] = useState(false);
@@ -181,16 +229,121 @@ export function AdminDashboardClient({
   const [deletingProduct, setDeletingProduct] = useState<Product | null>(null);
   const [deleting, setDeleting] = useState(false);
 
-  // Orders filters & detail modal
-  const [orderSearch, setOrderSearch] = useState('');
-  const [orderStatusFilter, setOrderStatusFilter] = useState<string>('all');
-  const [orderPaymentMethodFilter, setOrderPaymentMethodFilter] = useState<string>('all');
-  const [orderPaymentStatusFilter, setOrderPaymentStatusFilter] = useState<string>('all');
-  const [orderDateFrom, setOrderDateFrom] = useState<string>('');
-  const [orderDateTo, setOrderDateTo] = useState<string>('');
+  // Orders filters & detail modal (URL-synced so Back button restores exact filters, page & scroll)
+  const [orderSearch, setOrderSearch] = useState(initialOrderQuery?.q ?? '');
+  const [orderStatusFilter, setOrderStatusFilter] = useState<string>(
+    initialOrderQuery?.status || 'all'
+  );
+  const [orderPaymentMethodFilter, setOrderPaymentMethodFilter] = useState<string>(
+    initialOrderQuery?.method || 'all'
+  );
+  const [orderPaymentStatusFilter, setOrderPaymentStatusFilter] = useState<string>(
+    initialOrderQuery?.payment || 'all'
+  );
+  const [orderDateFrom, setOrderDateFrom] = useState<string>(
+    initialOrderQuery?.from ?? ''
+  );
+  const [orderDateTo, setOrderDateTo] = useState<string>(
+    initialOrderQuery?.to ?? ''
+  );
   const [selectedOrder, setSelectedOrder] = useState<OrderRecord | null>(null);
   const [trackingDraft, setTrackingDraft] = useState<string>('');
   const [savingOrderId, setSavingOrderId] = useState<string | null>(null);
+  const [ordersPage, setOrdersPage] = useState(
+    Math.max(1, initialOrderQuery?.page ?? 1)
+  );
+
+  const ordersReturnUrl = useMemo(() => {
+    const params = new URLSearchParams();
+    if (orderSearch.trim()) params.set('q', orderSearch.trim());
+    if (orderStatusFilter && orderStatusFilter !== 'all') {
+      params.set('status', orderStatusFilter);
+    }
+    if (orderPaymentMethodFilter && orderPaymentMethodFilter !== 'all') {
+      params.set('method', orderPaymentMethodFilter);
+    }
+    if (orderPaymentStatusFilter && orderPaymentStatusFilter !== 'all') {
+      params.set('payment', orderPaymentStatusFilter);
+    }
+    if (orderDateFrom) params.set('from', orderDateFrom);
+    if (orderDateTo) params.set('to', orderDateTo);
+    if (ordersPage > 1) params.set('page', String(ordersPage));
+    const qs = params.toString();
+    return qs ? `/admin/orders?${qs}` : '/admin/orders';
+  }, [
+    orderSearch,
+    orderStatusFilter,
+    orderPaymentMethodFilter,
+    orderPaymentStatusFilter,
+    orderDateFrom,
+    orderDateTo,
+    ordersPage,
+  ]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || activeTab !== 'orders') return;
+    const currentPath = window.location.pathname + window.location.search;
+    if (currentPath !== ordersReturnUrl) {
+      try {
+        window.history.replaceState(null, '', ordersReturnUrl);
+      } catch {
+        // Ignore
+      }
+    }
+  }, [activeTab, ordersReturnUrl]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || activeTab !== 'orders') return;
+    try {
+      const savedScroll = window.sessionStorage.getItem('cg_admin_orders_scroll_y');
+      if (savedScroll !== null) {
+        const y = Number(savedScroll);
+        window.sessionStorage.removeItem('cg_admin_orders_scroll_y');
+        if (Number.isFinite(y) && y > 0) {
+          window.requestAnimationFrame(() => {
+            window.scrollTo({ top: y, behavior: 'auto' });
+          });
+        }
+      }
+    } catch {
+      // Ignore
+    }
+  }, [activeTab]);
+
+  const rememberOrdersScroll = () => {
+    if (typeof window === 'undefined') return;
+    try {
+      window.sessionStorage.setItem(
+        'cg_admin_orders_scroll_y',
+        String(Math.max(0, Math.round(window.scrollY)))
+      );
+    } catch {
+      // Ignore
+    }
+  };
+
+  // Notifications & Push state (Settings > Notifications)
+  const [ownerEmailsText, setOwnerEmailsText] = useState(
+    (initialSettings.notification_settings?.owner_emails ?? ['chennaigadgets4u@gmail.com']).join(', ')
+  );
+  const [notifBackendStatus, setNotifBackendStatus] = useState<{
+    vapidConfigured: boolean;
+    vapidPublicKey: string;
+    telegramConfigured: boolean;
+    emailConfigured: boolean;
+    subscriptionCount: number;
+  } | null>(null);
+  const [enablingPush, setEnablingPush] = useState(false);
+  const [sendingTestPush, setSendingTestPush] = useState(false);
+
+  useEffect(() => {
+    fetch('/api/admin/push-subscriptions', { cache: 'no-store' })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (data) setNotifBackendStatus(data);
+      })
+      .catch(() => {});
+  }, []);
 
   // Customers filters
   const [custSearch, setCustSearch] = useState('');
@@ -214,12 +367,9 @@ export function AdminDashboardClient({
   const [uploadingSquareBannerImg, setUploadingSquareBannerImg] = useState(false);
   const [uploadingDesktopBannerImg, setUploadingDesktopBannerImg] = useState(false);
 
-  // Coupon form state
-  const [cpCode, setCpCode] = useState('');
-  const [cpType, setCpType] = useState<'percent' | 'flat'>('percent');
-  const [cpVal, setCpVal] = useState('10');
-  const [cpMin, setCpMin] = useState('0');
-  const [cpMax, setCpMax] = useState('');
+  // Settings > Post-purchase coupon test message state
+  const [testCouponPhone, setTestCouponPhone] = useState('7305142434');
+  const [sendingTestCouponMsg, setSendingTestCouponMsg] = useState(false);
 
   // Pincode form state
   const [pinCode, setPinCode] = useState('');
@@ -540,11 +690,34 @@ export function AdminDashboardClient({
     handleMoveImage(idx, 0);
   };
 
+  const deleteUploadedVideoObject = async (video: ProductVideo) => {
+    try {
+      await fetch('/api/admin/video-upload', {
+        method: 'DELETE',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          storagePath: video.storage_path,
+          publicUrl: video.public_url,
+          posterUrl: video.poster_url,
+        }),
+      });
+    } catch {
+      // Ignore cleanup failure
+    }
+  };
+
   const closeProductModal = () => {
     if (sessionUploadedUrls.length > 0) {
       void deleteStorageUrls(sessionUploadedUrls);
       setSessionUploadedUrls([]);
     }
+    if (sessionUploadedVideos.length > 0) {
+      for (const vid of sessionUploadedVideos) {
+        void deleteUploadedVideoObject(vid);
+      }
+      setSessionUploadedVideos([]);
+    }
+    setVideoDrafts([]);
     setIsProductModalOpen(false);
   };
 
@@ -555,6 +728,8 @@ export function AdminDashboardClient({
     setLowResWarning(null);
     setImageLimitMsg(null);
     setSessionUploadedUrls([]);
+    setSessionUploadedVideos([]);
+    setVideoDrafts([]);
     setIsProductModalOpen(true);
   };
 
@@ -587,10 +762,25 @@ export function AdminDashboardClient({
       in_stock: p.in_stock,
       show_in_new_arrivals: p.show_in_new_arrivals !== false,
     });
+    setVideoDrafts(
+      (p.videos ?? []).slice(0, MAX_TOTAL_VIDEOS).map((v, idx) => ({
+        localId: v.id || `saved-vid-${idx}`,
+        fileName: getVideoDraftDisplayTitle(v, idx),
+        previewThumbUrl: v.poster_url || undefined,
+        status: 'ready',
+        progress: 100,
+        coverSecond: 0.5,
+        video: {
+          ...v,
+          provider: v.provider || 'upload',
+        },
+      }))
+    );
     setFormError(null);
     setLowResWarning(null);
     setImageLimitMsg(null);
     setSessionUploadedUrls([]);
+    setSessionUploadedVideos([]);
     setIsProductModalOpen(true);
   };
 
@@ -605,12 +795,37 @@ export function AdminDashboardClient({
       setFormError('Maximum 5 photos per product.');
       return;
     }
+    if (
+      videoDrafts.some(
+        (v) => v.status === 'uploading' || v.status === 'processing'
+      )
+    ) {
+      setFormError('Please wait for product videos to finish uploading.');
+      return;
+    }
+    if (videoDrafts.some((v) => v.status === 'failed')) {
+      setFormError(
+        'One or more videos failed to upload. Tap Retry or remove the failed video before saving.'
+      );
+      return;
+    }
 
     const specifications: ProductSpecifications = {};
     for (const r of form.specs) {
       if (r.key.trim() && r.value.trim()) {
         specifications[r.key.trim()] = r.value.trim();
       }
+    }
+
+    const compliance = checkProductCompliance({
+      name: form.name,
+      brand: form.brand,
+      description: form.description,
+      specifications,
+    });
+    if (!compliance.ok) {
+      setFormError(compliance.error);
+      return;
     }
 
     setSavingProduct(true);
@@ -632,6 +847,9 @@ export function AdminDashboardClient({
         images: form.images,
         image_url: form.images[0],
         extra_images: form.images.slice(1),
+        videos: videoDrafts
+          .filter((d) => d.status === 'ready')
+          .map((d, idx) => ({ ...d.video, position: idx })),
         specifications,
         in_stock: form.in_stock,
         show_in_new_arrivals: form.show_in_new_arrivals,
@@ -661,6 +879,8 @@ export function AdminDashboardClient({
         setProducts((prev) => [data.product, ...prev]);
       }
       setSessionUploadedUrls([]);
+      setSessionUploadedVideos([]);
+      setVideoDrafts([]);
       setIsProductModalOpen(false);
       router.refresh();
     } catch {
@@ -753,6 +973,27 @@ export function AdminDashboardClient({
           </div>
 
           <div className="flex items-center gap-2">
+            {alerts && (
+              <button
+                type="button"
+                onClick={alerts.toggleSoundMute}
+                title={
+                  alerts.soundMuted
+                    ? 'Order alert sound muted (tap to unmute)'
+                    : 'Order alert sound active (tap once on page to enable browser sound)'
+                }
+                className="min-h-[40px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-rg-border text-xs font-semibold text-rg-rosewood hover:bg-rg-blush"
+              >
+                {alerts.soundMuted ? (
+                  <VolumeX className="w-3.5 h-3.5 text-rg-muted" />
+                ) : (
+                  <Volume2 className="w-3.5 h-3.5 text-emerald-600" />
+                )}
+                <span className="hidden sm:inline">
+                  {alerts.soundMuted ? 'Muted' : 'Sound ON'}
+                </span>
+              </button>
+            )}
             <Link
               href="/"
               target="_blank"
@@ -777,6 +1018,7 @@ export function AdminDashboardClient({
           <div className="max-w-7xl mx-auto px-4 sm:px-6 flex items-center gap-1.5 overflow-x-auto py-2">
             {TABS.map((tab) => {
               const active = activeTab === tab.id;
+              const unseenOrdersBadge = tab.id === 'orders' ? (alerts?.unseenCount ?? 0) : 0;
               return (
                 <button
                   key={tab.id}
@@ -790,6 +1032,11 @@ export function AdminDashboardClient({
                 >
                   <tab.icon className="w-4 h-4" />
                   <span>{tab.label}</span>
+                  {unseenOrdersBadge > 0 && (
+                    <span className="ml-0.5 px-1.5 py-0.5 rounded-full bg-red-600 text-white text-[10px] font-extrabold leading-none">
+                      {unseenOrdersBadge}
+                    </span>
+                  )}
                 </button>
               );
             })}
@@ -986,7 +1233,10 @@ export function AdminDashboardClient({
                 <input
                   type="search"
                   value={orderSearch}
-                  onChange={(e) => setOrderSearch(e.target.value)}
+                  onChange={(e) => {
+                    setOrderSearch(e.target.value);
+                    setOrdersPage(1);
+                  }}
                   placeholder="Order ID, product, name, phone..."
                   className="sm:w-64 px-3.5 py-2 rounded-xl border border-rg-border bg-white text-sm text-rg-rosewood"
                 />
@@ -1050,7 +1300,10 @@ export function AdminDashboardClient({
             <div className="rounded-2xl bg-white border border-rg-border p-3.5 grid grid-cols-2 sm:grid-cols-5 gap-2.5 text-xs">
               <select
                 value={orderStatusFilter}
-                onChange={(e) => setOrderStatusFilter(e.target.value)}
+                onChange={(e) => {
+                  setOrderStatusFilter(e.target.value);
+                  setOrdersPage(1);
+                }}
                 className="px-3 py-2 rounded-xl border border-rg-border bg-rg-blush/40 font-semibold text-rg-rosewood"
               >
                 <option value="all">All Order Statuses</option>
@@ -1063,7 +1316,10 @@ export function AdminDashboardClient({
 
               <select
                 value={orderPaymentMethodFilter}
-                onChange={(e) => setOrderPaymentMethodFilter(e.target.value)}
+                onChange={(e) => {
+                  setOrderPaymentMethodFilter(e.target.value);
+                  setOrdersPage(1);
+                }}
                 className="px-3 py-2 rounded-xl border border-rg-border bg-rg-blush/40 font-semibold text-rg-rosewood"
               >
                 <option value="all">All Methods</option>
@@ -1073,7 +1329,10 @@ export function AdminDashboardClient({
 
               <select
                 value={orderPaymentStatusFilter}
-                onChange={(e) => setOrderPaymentStatusFilter(e.target.value)}
+                onChange={(e) => {
+                  setOrderPaymentStatusFilter(e.target.value);
+                  setOrdersPage(1);
+                }}
                 className="px-3 py-2 rounded-xl border border-rg-border bg-rg-blush/40 font-semibold text-rg-rosewood"
               >
                 <option value="all">All Payment Statuses</option>
@@ -1088,14 +1347,20 @@ export function AdminDashboardClient({
               <input
                 type="date"
                 value={orderDateFrom}
-                onChange={(e) => setOrderDateFrom(e.target.value)}
+                onChange={(e) => {
+                  setOrderDateFrom(e.target.value);
+                  setOrdersPage(1);
+                }}
                 aria-label="From date"
                 className="px-3 py-2 rounded-xl border border-rg-border bg-rg-blush/40 text-rg-rosewood"
               />
               <input
                 type="date"
                 value={orderDateTo}
-                onChange={(e) => setOrderDateTo(e.target.value)}
+                onChange={(e) => {
+                  setOrderDateTo(e.target.value);
+                  setOrdersPage(1);
+                }}
                 aria-label="To date"
                 className="px-3 py-2 rounded-xl border border-rg-border bg-rg-blush/40 text-rg-rosewood"
               />
@@ -1106,11 +1371,16 @@ export function AdminDashboardClient({
                 No orders match the current filter.
               </div>
             ) : (
+              <>
               <div className="space-y-3">
-                {filteredOrders.map((ord) => {
+                {filteredOrders
+                  .slice((ordersPage - 1) * 20, ordersPage * 20)
+                  .map((ord) => {
                   const normStatus = normalizeOrderStatus(ord.order_status);
                   const isCodPending =
                     ord.payment_status === 'cod_pending' || ord.payment_status === 'cod';
+                  const isUnseen = !ord.seen_at && isAlertableOrder(ord);
+                  const isOnline = isOnlinePaymentMethod(ord.payment_method);
                   const notifyWaText = encodeURIComponent(
                     `Hi ${ord.customer_name}, your Chennai Gadgets order ${ord.order_number} is now ${ORDER_STATUS_LABELS[normStatus]}${
                       ord.tracking_number ? ` (Tracking: ${ord.tracking_number})` : ''
@@ -1120,13 +1390,30 @@ export function AdminDashboardClient({
                   return (
                     <div
                       key={ord.id}
-                      className="rounded-2xl bg-white border border-rg-border p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-3"
+                      className={`rounded-2xl bg-white border p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-3 ${
+                        isUnseen ? 'border-red-300 ring-1 ring-red-200' : 'border-rg-border'
+                      }`}
                     >
                       <div className="space-y-1">
                         <div className="flex items-center gap-2 flex-wrap">
-                          <span className="font-mono font-extrabold text-sm text-rg-rosewood">
+                          {isUnseen && (
+                            <span
+                              title="Unseen order"
+                              className="w-2.5 h-2.5 rounded-full bg-red-600 animate-pulse shrink-0"
+                            />
+                          )}
+                          <Link
+                            href={`/admin/orders/${encodeURIComponent(ord.id)}?returnTo=${encodeURIComponent(ordersReturnUrl)}`}
+                            onClick={rememberOrdersScroll}
+                            className="font-mono font-extrabold text-sm text-rg-rosewood hover:text-rg-accent hover:underline"
+                          >
                             {ord.order_number}
-                          </span>
+                          </Link>
+                          {isUnseen && (
+                            <span className="px-2 py-0.5 rounded-full bg-red-600 text-white text-[10px] font-extrabold">
+                              NEW
+                            </span>
+                          )}
                           <span
                             className={`px-2 py-0.5 rounded-full text-[11px] font-bold uppercase ${
                               ord.payment_status === 'paid' ||
@@ -1137,15 +1424,17 @@ export function AdminDashboardClient({
                                   : 'bg-amber-100 text-amber-800'
                             }`}
                           >
-                            {isOnlinePaymentMethod(ord.payment_method) ? 'online' : 'cod'} ·{' '}
-                            {ord.payment_status.replace('_', ' ')}
+                            {isOnline ? 'PAID' : 'COD'} · {ord.payment_status.replace('_', ' ')}
                           </span>
                           <span className="text-[11px] text-rg-muted-on-white">
-                            {new Date(ord.created_at).toLocaleDateString('en-IN', {
+                            {new Intl.DateTimeFormat('en-IN', {
                               day: '2-digit',
                               month: 'short',
-                              year: 'numeric',
-                            })}
+                              hour: '2-digit',
+                              minute: '2-digit',
+                              timeZone: 'Asia/Kolkata',
+                            }).format(new Date(ord.created_at))}{' '}
+                            IST
                           </span>
                         </div>
                         <p className="text-xs font-semibold text-rg-rosewood">
@@ -1191,6 +1480,13 @@ export function AdminDashboardClient({
                       </div>
 
                       <div className="flex flex-wrap items-center gap-2">
+                        <Link
+                          href={`/admin/orders/${encodeURIComponent(ord.id)}?returnTo=${encodeURIComponent(ordersReturnUrl)}`}
+                          onClick={rememberOrdersScroll}
+                          className="min-h-[38px] inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-rg-primary hover:bg-rg-primary-hover text-white text-xs font-bold"
+                        >
+                          <span>Open Order</span>
+                        </Link>
                         {isCodPending && (
                           <button
                             type="button"
@@ -1286,6 +1582,31 @@ export function AdminDashboardClient({
                   );
                 })}
               </div>
+
+              {filteredOrders.length > 20 && (
+                <div className="flex items-center justify-between pt-2 text-xs font-bold">
+                  <button
+                    type="button"
+                    disabled={ordersPage <= 1}
+                    onClick={() => setOrdersPage((p) => Math.max(1, p - 1))}
+                    className="px-3.5 py-2 rounded-xl border border-rg-border bg-white disabled:opacity-40"
+                  >
+                    Previous
+                  </button>
+                  <span className="text-rg-muted-on-white">
+                    Page {ordersPage} of {Math.ceil(filteredOrders.length / 20)}
+                  </span>
+                  <button
+                    type="button"
+                    disabled={ordersPage * 20 >= filteredOrders.length}
+                    onClick={() => setOrdersPage((p) => p + 1)}
+                    className="px-3.5 py-2 rounded-xl border border-rg-border bg-white disabled:opacity-40"
+                  >
+                    Next
+                  </button>
+                </div>
+              )}
+              </>
             )}
 
             {/* Order Detail & Packing Slip Modal */}
@@ -1511,7 +1832,7 @@ export function AdminDashboardClient({
                       className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
                     >
                       <div className="space-y-0.5">
-                        <div className="flex items-center gap-2">
+                        <div className="flex items-center gap-2 flex-wrap">
                           <span className="text-sm font-bold text-rg-rosewood">
                             {c.name || 'Customer'}
                           </span>
@@ -1524,23 +1845,62 @@ export function AdminDashboardClient({
                           >
                             {c.marketing_consent ? 'Consent: YES' : 'No Marketing Consent'}
                           </span>
+                          {c.opted_out && (
+                            <span className="px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-red-100 text-red-700">
+                              Opted out
+                            </span>
+                          )}
                         </div>
                         <p className="text-xs text-rg-muted-on-white">
                           {c.phone} {c.city ? `· ${c.city}` : ''} · Orders: {c.total_orders} · Spent: {formatINR(c.total_spent)}
                         </p>
                       </div>
 
-                      {c.marketing_consent && (
-                        <a
-                          href={sendOfferHref}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-rg-wa hover:bg-rg-wa-hover text-white text-xs font-bold self-start sm:self-center"
+                      <div className="flex flex-wrap items-center gap-2 self-start sm:self-center">
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            const nextOptOut = !Boolean(c.opted_out);
+                            const res = await fetch('/api/admin/coupons', {
+                              method: 'POST',
+                              headers: { 'Content-Type': 'application/json' },
+                              body: JSON.stringify({
+                                action: 'setOptOut',
+                                phone: c.phone,
+                                optedOut: nextOptOut,
+                              }),
+                            });
+                            if (res.ok) {
+                              setCustomers((prev) =>
+                                prev.map((x) =>
+                                  x.id === c.id ? { ...x, opted_out: nextOptOut } : x
+                                )
+                              );
+                              setBannerMsg({
+                                type: 'ok',
+                                text: nextOptOut
+                                  ? `${c.phone} marked opted out from WhatsApp/SMS.`
+                                  : `${c.phone} opt-out cleared.`,
+                              });
+                            }
+                          }}
+                          className="px-3 py-1.5 rounded-xl border border-rg-border bg-white hover:bg-rg-tile text-[11px] font-bold text-rg-rosewood"
                         >
-                          <WhatsAppIcon className="w-4 h-4" />
-                          <span>Send Offer</span>
-                        </a>
-                      )}
+                          {c.opted_out ? 'Re-enable Messages' : 'Mark Opted Out'}
+                        </button>
+
+                        {c.marketing_consent && !c.opted_out && (
+                          <a
+                            href={sendOfferHref}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-rg-wa hover:bg-rg-wa-hover text-white text-xs font-bold"
+                          >
+                            <WhatsAppIcon className="w-4 h-4" />
+                            <span>Send Offer</span>
+                          </a>
+                        )}
+                      </div>
                     </div>
                   );
                 })
@@ -2027,87 +2387,10 @@ export function AdminDashboardClient({
 
         {/* 7. COUPONS */}
         {activeTab === 'coupons' && (
-          <div className="space-y-5">
-            <h1 className="font-heading text-xl font-bold text-rg-rosewood">Coupons</h1>
-            <form
-              onSubmit={async (e) => {
-                e.preventDefault();
-                const data = await callStoreOps('saveCoupon', {
-                  code: cpCode,
-                  discount_type: cpType,
-                  discount_value: Number(cpVal),
-                  min_order: Number(cpMin),
-                  max_discount: cpMax ? Number(cpMax) : null,
-                  is_active: true,
-                });
-                setCoupons((prev) => [data.coupon, ...prev.filter((c) => c.code !== data.coupon.code)]);
-                setCpCode('');
-                setBannerMsg({ type: 'ok', text: `Coupon ${data.coupon.code} saved.` });
-              }}
-              className="rounded-2xl bg-white border border-rg-border p-4 grid grid-cols-2 sm:grid-cols-5 gap-3"
-            >
-              <input
-                type="text"
-                required
-                value={cpCode}
-                onChange={(e) => setCpCode(e.target.value.toUpperCase())}
-                placeholder="CODE (e.g. SAVE10)"
-                className="px-3 py-2 rounded-xl border border-rg-border text-xs uppercase"
-              />
-              <select
-                value={cpType}
-                onChange={(e) => setCpType(e.target.value as 'percent' | 'flat')}
-                className="px-3 py-2 rounded-xl border border-rg-border text-xs"
-              >
-                <option value="percent">% Off</option>
-                <option value="flat">Flat ₹ Off</option>
-              </select>
-              <input
-                type="number"
-                required
-                value={cpVal}
-                onChange={(e) => setCpVal(e.target.value)}
-                placeholder="Value"
-                className="px-3 py-2 rounded-xl border border-rg-border text-xs"
-              />
-              <input
-                type="number"
-                value={cpMin}
-                onChange={(e) => setCpMin(e.target.value)}
-                placeholder="Min Order ₹"
-                className="px-3 py-2 rounded-xl border border-rg-border text-xs"
-              />
-              <button
-                type="submit"
-                className="col-span-2 sm:col-span-1 px-4 py-2 rounded-xl bg-rg-primary hover:bg-rg-primary-hover text-white text-xs font-bold"
-              >
-                Add Coupon
-              </button>
-            </form>
-
-            <div className="rounded-2xl bg-white border border-rg-border divide-y divide-rg-border/70">
-              {coupons.map((c) => (
-                <div key={c.id} className="p-4 flex items-center justify-between text-sm">
-                  <div>
-                    <span className="font-mono font-extrabold text-rg-rosewood">{c.code}</span>
-                    <span className="ml-2 text-xs text-rg-muted-on-white">
-                      {c.discount_type === 'percent' ? `${c.discount_value}% off` : `₹${c.discount_value} off`} · Min ₹{c.min_order}
-                    </span>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={async () => {
-                      await callStoreOps('deleteCoupon', { id: c.id });
-                      setCoupons((prev) => prev.filter((x) => x.id !== c.id));
-                    }}
-                    className="px-3 py-1 rounded-lg bg-red-50 text-red-700 text-xs font-bold"
-                  >
-                    Delete
-                  </button>
-                </div>
-              ))}
-            </div>
-          </div>
+          <AdminCouponsManager
+            initialCoupons={coupons}
+            onBanner={setBannerMsg}
+          />
         )}
 
         {/* 8. PINCODES */}
@@ -2212,6 +2495,10 @@ export function AdminDashboardClient({
               e.preventDefault();
               setSavingSettings(true);
               try {
+                const parsedOwnerEmails = ownerEmailsText
+                  .split(/[\n,]+/)
+                  .map((s) => s.trim())
+                  .filter(Boolean);
                 const payload = {
                   ...settings,
                   announcements: announcementsText
@@ -2219,6 +2506,22 @@ export function AdminDashboardClient({
                     .map((s) => s.trim())
                     .filter(Boolean),
                   policies: policiesDraft,
+                  notification_settings: {
+                    email_enabled: settings.notification_settings?.email_enabled ?? true,
+                    owner_emails:
+                      parsedOwnerEmails.length > 0
+                        ? parsedOwnerEmails
+                        : ['chennaigadgets4u@gmail.com'],
+                    live_alerts_enabled:
+                      settings.notification_settings?.live_alerts_enabled ?? true,
+                    push_enabled: settings.notification_settings?.push_enabled ?? true,
+                    telegram_enabled:
+                      settings.notification_settings?.telegram_enabled ?? true,
+                  },
+                  post_purchase_coupon_settings: {
+                    ...DEFAULT_STORE_SETTINGS.post_purchase_coupon_settings!,
+                    ...(settings.post_purchase_coupon_settings ?? {}),
+                  },
                 };
                 const data = await callStoreOps('saveSettings', payload);
                 setSettings(data.settings);
@@ -2296,7 +2599,7 @@ export function AdminDashboardClient({
                 </div>
                 <div>
                   <label className="block text-xs font-bold text-rg-rosewood mb-1">
-                    Delivery Charge (₹)
+                    Shipping charge (₹)
                   </label>
                   <input
                     type="number"
@@ -2309,7 +2612,7 @@ export function AdminDashboardClient({
                 </div>
                 <div>
                   <label className="block text-xs font-bold text-rg-rosewood mb-1">
-                    Free Delivery Above (₹)
+                    Free shipping above (₹)
                   </label>
                   <input
                     type="number"
@@ -2338,7 +2641,21 @@ export function AdminDashboardClient({
                     className="w-full px-3 py-2 rounded-xl border border-rg-border text-sm"
                   />
                 </div>
-                <div className="flex items-end pb-1">
+                <div className="flex flex-wrap items-end gap-5 pb-1">
+                  <label className="flex items-center gap-2 text-xs font-bold text-rg-rosewood cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={Boolean(settings.online_payment_enabled)}
+                      onChange={(e) =>
+                        setSettings((s) => ({
+                          ...s,
+                          online_payment_enabled: e.target.checked,
+                        }))
+                      }
+                      className="rounded border-rg-border accent-emerald-600"
+                    />
+                    <span>Online payment enabled (Razorpay)</span>
+                  </label>
                   <label className="flex items-center gap-2 text-xs font-bold text-rg-rosewood cursor-pointer">
                     <input
                       type="checkbox"
@@ -2407,6 +2724,567 @@ export function AdminDashboardClient({
               </div>
             </div>
 
+            {/* Settings > Video Storage Usage */}
+            {(() => {
+              const totalVideoStorageBytes = products.reduce(
+                (sum, p) =>
+                  sum +
+                  (p.videos ?? []).reduce(
+                    (vs, v) => vs + (Number(v.size_bytes) || 0),
+                    0
+                  ),
+                0
+              );
+              const totalVideoStorageMb = totalVideoStorageBytes / (1024 * 1024);
+              const nearStorageCap = totalVideoStorageMb > VIDEO_STORAGE_WARNING_MB;
+              return (
+                <div className="rounded-2xl bg-white border border-rg-border p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                  <div>
+                    <p className="text-sm font-bold text-rg-rosewood">
+                      Video storage used: {totalVideoStorageMb.toFixed(1)} MB
+                    </p>
+                    <p className="text-xs text-rg-muted-on-white">
+                      Total size of uploaded product videos stored in Supabase Storage (product-videos bucket).
+                    </p>
+                  </div>
+                  {nearStorageCap && (
+                    <div className="inline-flex items-center gap-1.5 rounded-xl bg-amber-50 border border-amber-300 px-3 py-2 text-xs font-bold text-amber-800">
+                      <AlertTriangle className="w-4 h-4 shrink-0" />
+                      <span>Supabase free plan has about 1 GB of storage</span>
+                    </div>
+                  )}
+                </div>
+              );
+            })()}
+
+            {/* Settings > Notifications */}
+            <div className="rounded-2xl bg-white border border-rg-border p-5 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h2 className="font-heading text-base font-bold text-rg-rosewood inline-flex items-center gap-2">
+                    <Bell className="w-4 h-4 text-rg-accent" />
+                    <span>Settings &rsaquo; Notifications (Seller Alerts)</span>
+                  </h2>
+                  <p className="text-xs text-rg-muted-on-white mt-0.5">
+                    Choose how you receive instant alerts for verified paid online orders and COD orders.
+                  </p>
+                </div>
+                {notifBackendStatus && (
+                  <div className="flex flex-wrap gap-1.5 text-[10px] font-bold">
+                    <span
+                      className={`px-2 py-0.5 rounded-full ${
+                        notifBackendStatus.emailConfigured
+                          ? 'bg-emerald-100 text-emerald-800'
+                          : 'bg-amber-100 text-amber-800'
+                      }`}
+                    >
+                      Email: {notifBackendStatus.emailConfigured ? 'Ready' : 'Needs RESEND_API_KEY'}
+                    </span>
+                    <span
+                      className={`px-2 py-0.5 rounded-full ${
+                        notifBackendStatus.vapidConfigured
+                          ? 'bg-emerald-100 text-emerald-800'
+                          : 'bg-amber-100 text-amber-800'
+                      }`}
+                    >
+                      Push: {notifBackendStatus.subscriptionCount} device(s)
+                    </span>
+                    <span
+                      className={`px-2 py-0.5 rounded-full ${
+                        notifBackendStatus.telegramConfigured
+                          ? 'bg-emerald-100 text-emerald-800'
+                          : 'bg-rg-tile text-rg-muted-on-white'
+                      }`}
+                    >
+                      Telegram: {notifBackendStatus.telegramConfigured ? 'Ready' : 'Optional'}
+                    </span>
+                  </div>
+                )}
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs font-bold text-rg-rosewood">
+                <label className="flex items-center gap-2 rounded-xl border border-rg-border p-3 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={settings.notification_settings?.email_enabled ?? true}
+                    onChange={(e) =>
+                      setSettings((s) => ({
+                        ...s,
+                        notification_settings: {
+                          email_enabled: e.target.checked,
+                          owner_emails:
+                            s.notification_settings?.owner_emails ?? ['chennaigadgets4u@gmail.com'],
+                          live_alerts_enabled:
+                            s.notification_settings?.live_alerts_enabled ?? true,
+                          push_enabled: s.notification_settings?.push_enabled ?? true,
+                          telegram_enabled:
+                            s.notification_settings?.telegram_enabled ?? true,
+                        },
+                      }))
+                    }
+                    className="accent-rg-accent"
+                  />
+                  <span>Email Alerts</span>
+                </label>
+
+                <label className="flex items-center gap-2 rounded-xl border border-rg-border p-3 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={settings.notification_settings?.live_alerts_enabled ?? true}
+                    onChange={(e) =>
+                      setSettings((s) => ({
+                        ...s,
+                        notification_settings: {
+                          email_enabled: s.notification_settings?.email_enabled ?? true,
+                          owner_emails:
+                            s.notification_settings?.owner_emails ?? ['chennaigadgets4u@gmail.com'],
+                          live_alerts_enabled: e.target.checked,
+                          push_enabled: s.notification_settings?.push_enabled ?? true,
+                          telegram_enabled:
+                            s.notification_settings?.telegram_enabled ?? true,
+                        },
+                      }))
+                    }
+                    className="accent-rg-accent"
+                  />
+                  <span>Admin Live Alerts</span>
+                </label>
+
+                <label className="flex items-center gap-2 rounded-xl border border-rg-border p-3 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={settings.notification_settings?.push_enabled ?? true}
+                    onChange={(e) =>
+                      setSettings((s) => ({
+                        ...s,
+                        notification_settings: {
+                          email_enabled: s.notification_settings?.email_enabled ?? true,
+                          owner_emails:
+                            s.notification_settings?.owner_emails ?? ['chennaigadgets4u@gmail.com'],
+                          live_alerts_enabled:
+                            s.notification_settings?.live_alerts_enabled ?? true,
+                          push_enabled: e.target.checked,
+                          telegram_enabled:
+                            s.notification_settings?.telegram_enabled ?? true,
+                        },
+                      }))
+                    }
+                    className="accent-rg-accent"
+                  />
+                  <span>Phone Web Push</span>
+                </label>
+
+                <label className="flex items-center gap-2 rounded-xl border border-rg-border p-3 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={settings.notification_settings?.telegram_enabled ?? true}
+                    onChange={(e) =>
+                      setSettings((s) => ({
+                        ...s,
+                        notification_settings: {
+                          email_enabled: s.notification_settings?.email_enabled ?? true,
+                          owner_emails:
+                            s.notification_settings?.owner_emails ?? ['chennaigadgets4u@gmail.com'],
+                          live_alerts_enabled:
+                            s.notification_settings?.live_alerts_enabled ?? true,
+                          push_enabled: s.notification_settings?.push_enabled ?? true,
+                          telegram_enabled: e.target.checked,
+                        },
+                      }))
+                    }
+                    className="accent-rg-accent"
+                  />
+                  <span>Telegram Alert</span>
+                </label>
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-rg-rosewood mb-1">
+                  Owner Notification Email Addresses (comma-separated)
+                </label>
+                <input
+                  type="text"
+                  value={ownerEmailsText}
+                  onChange={(e) => setOwnerEmailsText(e.target.value)}
+                  placeholder="chennaigadgets4u@gmail.com"
+                  className="w-full px-3 py-2 rounded-xl border border-rg-border text-sm"
+                />
+              </div>
+
+              {/* Phone Push Enable & Test */}
+              <div className="rounded-xl bg-rg-blush/70 border border-rg-border p-4 space-y-3">
+                <div className="flex flex-wrap items-center gap-2.5">
+                  <button
+                    type="button"
+                    disabled={enablingPush}
+                    onClick={async () => {
+                      setEnablingPush(true);
+                      try {
+                        if (
+                          typeof window === 'undefined' ||
+                          !('serviceWorker' in navigator) ||
+                          !('PushManager' in window) ||
+                          !('Notification' in window)
+                        ) {
+                          throw new Error(
+                            'Web Push is not supported in this browser. On iPhone, add this Admin page to your Home Screen from Safari first.'
+                          );
+                        }
+                        const perm = await Notification.requestPermission();
+                        if (perm !== 'granted') {
+                          throw new Error('Notification permission denied in browser settings.');
+                        }
+                        const vapidKey =
+                          notifBackendStatus?.vapidPublicKey ||
+                          process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY ||
+                          '';
+                        if (!vapidKey) {
+                          throw new Error(
+                            'VAPID public key is not set yet (NEXT_PUBLIC_VAPID_PUBLIC_KEY).'
+                          );
+                        }
+                        const reg = await navigator.serviceWorker.register('/sw-admin.js', {
+                          scope: '/admin/',
+                        });
+                        await navigator.serviceWorker.ready;
+
+                        const padding = '='.repeat((4 - (vapidKey.length % 4)) % 4);
+                        const base64 = (vapidKey + padding)
+                          .replace(/-/g, '+')
+                          .replace(/_/g, '/');
+                        const rawData = window.atob(base64);
+                        const appKey = new Uint8Array(rawData.length);
+                        for (let i = 0; i < rawData.length; i += 1) {
+                          appKey[i] = rawData.charCodeAt(i);
+                        }
+
+                        const sub = await reg.pushManager.subscribe({
+                          userVisibleOnly: true,
+                          applicationServerKey: appKey,
+                        });
+                        const res = await fetch('/api/admin/push-subscriptions', {
+                          method: 'POST',
+                          headers: { 'Content-Type': 'application/json' },
+                          body: JSON.stringify(sub.toJSON()),
+                        });
+                        const data = await res.json();
+                        if (!res.ok) throw new Error(data.error || 'Failed to save push subscription.');
+                        setNotifBackendStatus((prev) =>
+                          prev
+                            ? { ...prev, subscriptionCount: data.subscriptionCount ?? prev.subscriptionCount + 1 }
+                            : prev
+                        );
+                        setBannerMsg({
+                          type: 'ok',
+                          text: 'Phone notifications enabled for this device!',
+                        });
+                      } catch (err) {
+                        setBannerMsg({
+                          type: 'err',
+                          text: err instanceof Error ? err.message : 'Unable to enable push.',
+                        });
+                      } finally {
+                        setEnablingPush(false);
+                      }
+                    }}
+                    className="min-h-[44px] inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-rg-primary hover:bg-rg-primary-hover text-white text-xs font-bold"
+                  >
+                    {enablingPush ? (
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                    ) : (
+                      <Bell className="w-4 h-4" />
+                    )}
+                    <span>Enable notifications on this phone</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    disabled={sendingTestPush}
+                    onClick={async () => {
+                      setSendingTestPush(true);
+                      try {
+                        const res = await fetch('/api/admin/push-subscriptions', {
+                          method: 'PUT',
+                        });
+                        const data = await res.json();
+                        if (!res.ok) throw new Error(data.error || 'Test notification failed.');
+                        setBannerMsg({
+                          type: 'ok',
+                          text: `Test push sent to ${data.sent} device(s)!`,
+                        });
+                      } catch (err) {
+                        setBannerMsg({
+                          type: 'err',
+                          text: err instanceof Error ? err.message : 'Test push failed.',
+                        });
+                      } finally {
+                        setSendingTestPush(false);
+                      }
+                    }}
+                    className="min-h-[44px] inline-flex items-center gap-1.5 px-4 py-2 rounded-xl border border-rg-border bg-white hover:bg-rg-tile text-rg-rosewood text-xs font-bold"
+                  >
+                    {sendingTestPush && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                    <span>Send test notification</span>
+                  </button>
+                </div>
+
+                <p className="text-[11px] text-rg-muted-on-white leading-relaxed">
+                  <strong>Install as Seller App:</strong> On iPhone: open in Safari, tap Share, Add to Home Screen, then enable notifications. On Android: Install app, then enable notifications.
+                </p>
+              </div>
+            </div>
+
+            {/* Settings > Coupons (Post-Purchase Reward Coupons & Messaging) */}
+            {(() => {
+              const cpCfg = {
+                ...DEFAULT_STORE_SETTINGS.post_purchase_coupon_settings!,
+                ...(settings.post_purchase_coupon_settings ?? {}),
+              };
+              const updateCpCfg = (
+                patch: Partial<typeof cpCfg>
+              ) =>
+                setSettings((s) => ({
+                  ...s,
+                  post_purchase_coupon_settings: {
+                    ...DEFAULT_STORE_SETTINGS.post_purchase_coupon_settings!,
+                    ...(s.post_purchase_coupon_settings ?? {}),
+                    ...patch,
+                  },
+                }));
+              return (
+                <div className="rounded-2xl bg-white border border-rg-border p-5 space-y-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <h2 className="font-heading text-base font-bold text-rg-rosewood">
+                        Settings &rsaquo; Coupons (Post-Purchase Rewards)
+                      </h2>
+                      <p className="text-xs text-rg-muted-on-white mt-0.5">
+                        Automatically issue a personal mobile-locked coupon for qualifying orders and deliver via WhatsApp / SMS.
+                      </p>
+                    </div>
+                    <label className="inline-flex items-center gap-2 text-xs font-extrabold text-rg-rosewood cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={cpCfg.enabled}
+                        onChange={(e) => updateCpCfg({ enabled: e.target.checked })}
+                        className="rounded border-rg-border accent-rg-accent"
+                      />
+                      <span>Enable Post-Purchase Coupon</span>
+                    </label>
+                  </div>
+
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
+                    <div>
+                      <label className="block font-bold text-rg-rosewood mb-1">
+                        Order Threshold (₹)
+                      </label>
+                      <input
+                        type="number"
+                        min={0}
+                        value={cpCfg.threshold}
+                        onChange={(e) => updateCpCfg({ threshold: Number(e.target.value) })}
+                        className="w-full px-3 py-2 rounded-xl border border-rg-border"
+                      />
+                    </div>
+                    <div>
+                      <label className="block font-bold text-rg-rosewood mb-1">
+                        Coupon Type
+                      </label>
+                      <select
+                        value={cpCfg.discount_type}
+                        onChange={(e) =>
+                          updateCpCfg({
+                            discount_type: e.target.value === 'percent' ? 'percent' : 'flat',
+                          })
+                        }
+                        className="w-full px-3 py-2 rounded-xl border border-rg-border"
+                      >
+                        <option value="flat">Fixed Amount (₹)</option>
+                        <option value="percent">Percentage (%)</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label className="block font-bold text-rg-rosewood mb-1">
+                        Coupon Value ({cpCfg.discount_type === 'percent' ? '%' : '₹'})
+                      </label>
+                      <input
+                        type="number"
+                        min={1}
+                        value={cpCfg.discount_value}
+                        onChange={(e) =>
+                          updateCpCfg({ discount_value: Number(e.target.value) })
+                        }
+                        className="w-full px-3 py-2 rounded-xl border border-rg-border"
+                      />
+                    </div>
+                    <div>
+                      <label className="block font-bold text-rg-rosewood mb-1">
+                        Max Discount Cap (₹)
+                      </label>
+                      <input
+                        type="number"
+                        min={1}
+                        value={cpCfg.max_discount ?? ''}
+                        onChange={(e) =>
+                          updateCpCfg({
+                            max_discount: e.target.value ? Number(e.target.value) : null,
+                          })
+                        }
+                        className="w-full px-3 py-2 rounded-xl border border-rg-border"
+                      />
+                    </div>
+                    <div>
+                      <label className="block font-bold text-rg-rosewood mb-1">
+                        Min Order to Use (₹)
+                      </label>
+                      <input
+                        type="number"
+                        min={0}
+                        value={cpCfg.min_order}
+                        onChange={(e) => updateCpCfg({ min_order: Number(e.target.value) })}
+                        className="w-full px-3 py-2 rounded-xl border border-rg-border"
+                      />
+                    </div>
+                    <div>
+                      <label className="block font-bold text-rg-rosewood mb-1">
+                        Validity (days)
+                      </label>
+                      <input
+                        type="number"
+                        min={1}
+                        value={cpCfg.validity_days}
+                        onChange={(e) =>
+                          updateCpCfg({ validity_days: Number(e.target.value) })
+                        }
+                        className="w-full px-3 py-2 rounded-xl border border-rg-border"
+                      />
+                    </div>
+                    <div>
+                      <label className="block font-bold text-rg-rosewood mb-1">
+                        Coupon Becomes Active
+                      </label>
+                      <select
+                        value={cpCfg.activation_timing}
+                        onChange={(e) =>
+                          updateCpCfg({
+                            activation_timing:
+                              e.target.value === 'after_delivery'
+                                ? 'after_delivery'
+                                : 'immediately',
+                          })
+                        }
+                        className="w-full px-3 py-2 rounded-xl border border-rg-border"
+                      >
+                        <option value="immediately">Immediately</option>
+                        <option value="after_delivery">After delivery</option>
+                      </select>
+                    </div>
+                    <div className="flex items-end pb-1">
+                      <label className="flex items-center gap-2 font-bold text-rg-rosewood cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={cpCfg.combine_with_prepaid}
+                          onChange={(e) =>
+                            updateCpCfg({ combine_with_prepaid: e.target.checked })
+                          }
+                          className="rounded border-rg-border accent-rg-accent"
+                        />
+                        <span>Combine with prepaid discount</span>
+                      </label>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs font-bold text-rg-rosewood">
+                    <label className="flex items-center gap-2 rounded-xl border border-rg-border p-3 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={cpCfg.whatsapp_enabled}
+                        onChange={(e) =>
+                          updateCpCfg({ whatsapp_enabled: e.target.checked })
+                        }
+                        className="accent-rg-accent"
+                      />
+                      <span>Send via WhatsApp Business Cloud API</span>
+                    </label>
+                    <label className="flex items-center gap-2 rounded-xl border border-rg-border p-3 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={cpCfg.sms_enabled}
+                        onChange={(e) => updateCpCfg({ sms_enabled: e.target.checked })}
+                        className="accent-rg-accent"
+                      />
+                      <span>Send via DLT SMS (Fallback / Primary)</span>
+                    </label>
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-bold text-rg-rosewood mb-1">
+                      Message Wording (variables: {'{{1}}'} name, {'{{2}}'} order #, {'{{3}}'} code, {'{{4}}'} value, {'{{5}}'} min order, {'{{6}}'} valid till, {'{{7}}'} shop link)
+                    </label>
+                    <textarea
+                      rows={2}
+                      value={cpCfg.message_template}
+                      onChange={(e) => updateCpCfg({ message_template: e.target.value })}
+                      className="w-full px-3 py-2 rounded-xl border border-rg-border text-xs"
+                    />
+                  </div>
+
+                  <div className="rounded-xl bg-rg-blush/70 border border-rg-border p-3.5 flex flex-col sm:flex-row sm:items-center gap-2.5">
+                    <input
+                      type="tel"
+                      maxLength={10}
+                      value={testCouponPhone}
+                      onChange={(e) =>
+                        setTestCouponPhone(e.target.value.replace(/\D/g, '').slice(0, 10))
+                      }
+                      placeholder="Owner 10-digit mobile"
+                      className="sm:w-52 px-3 py-2 rounded-xl border border-rg-border bg-white text-xs"
+                    />
+                    <button
+                      type="button"
+                      disabled={sendingTestCouponMsg}
+                      onClick={async () => {
+                        setSendingTestCouponMsg(true);
+                        try {
+                          const res = await fetch('/api/admin/coupons', {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify({
+                              action: 'sendTest',
+                              phone: testCouponPhone,
+                              template: cpCfg.message_template,
+                            }),
+                          });
+                          const data = await res.json();
+                          if (!res.ok) {
+                            setBannerMsg({
+                              type: 'err',
+                              text: data.error || 'Test message failed.',
+                            });
+                          } else {
+                            setBannerMsg({
+                              type: data.ok ? 'ok' : 'err',
+                              text: data.ok
+                                ? `Test coupon message sent to ${testCouponPhone}!`
+                                : `Channels skipped/not configured yet (Preview: "${data.previewText}").`,
+                            });
+                          }
+                        } catch {
+                          setBannerMsg({ type: 'err', text: 'Network error sending test.' });
+                        } finally {
+                          setSendingTestCouponMsg(false);
+                        }
+                      }}
+                      className="min-h-[40px] inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-rg-primary hover:bg-rg-primary-hover text-white text-xs font-bold"
+                    >
+                      {sendingTestCouponMsg && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                      <span>Send test message</span>
+                    </button>
+                  </div>
+                </div>
+              );
+            })()}
+
             {/* Settings > Hero Banners shortcut */}
             <div className="rounded-2xl bg-white border border-rg-border p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div>
@@ -2434,7 +3312,7 @@ export function AdminDashboardClient({
                   Settings &rsaquo; Categories (Shop by Category Images)
                 </h2>
                 <p className="text-xs text-rg-muted-on-white mt-0.5">
-                  Each category uses a clean default illustration unless you upload a custom image. Use a square image, at least 240 x 240px, with the product centred. Remember to click Save All Settings below after updating.
+                  Use a square photo, at least 800 x 800px, product zoomed in and centred. Remember to click Save All Settings below after updating.
                 </p>
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
@@ -2574,7 +3452,7 @@ export function AdminDashboardClient({
           role="dialog"
           aria-modal="true"
         >
-          <div className="w-full sm:max-w-2xl max-h-[94vh] overflow-y-auto rounded-t-2xl sm:rounded-2xl bg-white p-4 sm:p-6 shadow-2xl space-y-4">
+          <div className="w-full sm:max-w-4xl max-h-[94vh] overflow-y-auto rounded-t-2xl sm:rounded-2xl bg-white p-4 sm:p-6 shadow-2xl space-y-4">
             <div className="flex items-center justify-between pb-3 border-b border-rg-border sticky top-0 bg-white z-10">
               <h2 className="font-heading text-lg font-bold text-rg-rosewood">
                 {editingProduct ? 'Edit Product' : 'Add Product'}
@@ -2597,6 +3475,23 @@ export function AdminDashboardClient({
                 <span>{lowResWarning}</span>
               </div>
             )}
+
+            {(() => {
+              const liveCompliance = checkProductCompliance({
+                name: form.name,
+                brand: form.brand,
+                description: form.description,
+              });
+              if (!liveCompliance.ok) {
+                return (
+                  <div className="flex items-start gap-2 rounded-xl bg-red-50 border border-red-200 p-3 text-xs font-semibold text-red-700">
+                    <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+                    <span>{liveCompliance.error}</span>
+                  </div>
+                );
+              }
+              return null;
+            })()}
 
             <form onSubmit={handleSaveProduct} className="space-y-4">
               <input
@@ -2715,9 +3610,10 @@ export function AdminDashboardClient({
                 />
               </div>
 
-              {/* Unified Multi-Image Upload (1 to 5 photos) */}
-              <div className="rounded-xl border border-rg-border bg-rg-blush p-3.5 space-y-3">
-                <div className="flex items-center justify-between gap-2">
+              {/* Side-by-side Product Photos & Product Videos */}
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4 items-stretch">
+              <div className="rounded-xl border border-rg-border bg-rg-blush p-3.5 space-y-3 flex flex-col h-full">
+                <div className="flex items-start justify-between gap-2">
                   <div>
                     <p className="text-xs font-extrabold text-rg-rosewood">
                       Product Photos (1–5 photos) *
@@ -2727,7 +3623,7 @@ export function AdminDashboardClient({
                     </p>
                   </div>
                   <span
-                    className={`px-2.5 py-1 rounded-full text-xs font-extrabold ${
+                    className={`px-2.5 py-1 rounded-full text-xs font-extrabold shrink-0 ${
                       form.images.length >= MAX_PRODUCT_IMAGES
                         ? 'bg-amber-100 text-amber-800'
                         : 'bg-rg-tile text-rg-accent'
@@ -2756,7 +3652,7 @@ export function AdminDashboardClient({
                     const dropped = Array.from(e.dataTransfer.files ?? []);
                     if (dropped.length) await handleMultiImageFiles(dropped);
                   }}
-                  className={`block cursor-pointer rounded-xl border-2 border-dashed p-4 text-center transition-colors ${
+                  className={`cursor-pointer rounded-xl border-2 border-dashed p-4 text-center transition-colors min-h-[118px] flex flex-col items-center justify-center ${
                     dragFileOver
                       ? 'border-rg-accent bg-rg-tile'
                       : 'border-rg-border bg-white hover:border-rg-accent'
@@ -2773,7 +3669,7 @@ export function AdminDashboardClient({
                       if (picked.length) await handleMultiImageFiles(picked);
                     }}
                   />
-                  <div className="flex flex-col items-center gap-1 text-xs font-bold text-rg-accent">
+                  <div className="flex flex-col items-center gap-1.5 text-xs font-bold text-rg-accent">
                     {uploadingImg ? (
                       <>
                         <Loader2 className="w-5 h-5 animate-spin" />
@@ -2785,7 +3681,7 @@ export function AdminDashboardClient({
                         <span>
                           {form.images.length >= MAX_PRODUCT_IMAGES
                             ? 'Maximum 5 photos reached (remove one to replace)'
-                            : 'Tap to select photos or drag & drop (up to 5)'}
+                            : 'Tap to choose photos or drag & drop (up to 5)'}
                         </span>
                       </>
                     )}
@@ -2875,6 +3771,35 @@ export function AdminDashboardClient({
                     ))}
                   </div>
                 )}
+              </div>
+
+              <AdminVideoUploader
+                productId={editingProduct?.id}
+                items={videoDrafts}
+                onChange={setVideoDrafts}
+                onStorageCreated={(vid) =>
+                  setSessionUploadedVideos((prev) => [...prev, vid])
+                }
+                onStorageRemoved={(vid) => {
+                  const isSession = sessionUploadedVideos.some(
+                    (s) =>
+                      (vid.storage_path && s.storage_path === vid.storage_path) ||
+                      (vid.poster_url && s.poster_url === vid.poster_url)
+                  );
+                  if (isSession) {
+                    setSessionUploadedVideos((prev) =>
+                      prev.filter(
+                        (s) =>
+                          !(
+                            (vid.storage_path && s.storage_path === vid.storage_path) ||
+                            (vid.poster_url && s.poster_url === vid.poster_url)
+                          )
+                      )
+                    );
+                    void deleteUploadedVideoObject(vid);
+                  }
+                }}
+              />
               </div>
 
               {/* Specifications Rows */}
@@ -2978,14 +3903,35 @@ export function AdminDashboardClient({
                 >
                   Cancel
                 </button>
-                <button
-                  type="submit"
-                  disabled={savingProduct || uploadingImg}
-                  className="px-5 py-2 rounded-xl bg-rg-primary hover:bg-rg-primary-hover text-white text-sm font-bold inline-flex items-center gap-2"
-                >
-                  {savingProduct && <Loader2 className="w-4 h-4 animate-spin" />}
-                  <span>{editingProduct ? 'Save Changes' : 'Create Product'}</span>
-                </button>
+                {(() => {
+                  const uploadingVideos = videoDrafts.filter(
+                    (v) => v.status === 'uploading' || v.status === 'processing'
+                  );
+                  const videoPct =
+                    uploadingVideos.length > 0
+                      ? Math.round(
+                          uploadingVideos.reduce((s, v) => s + v.progress, 0) /
+                            uploadingVideos.length
+                        )
+                      : 0;
+                  const busy = savingProduct || uploadingImg || uploadingVideos.length > 0;
+                  return (
+                    <button
+                      type="submit"
+                      disabled={busy}
+                      className="px-5 py-2 rounded-xl bg-rg-primary hover:bg-rg-primary-hover disabled:opacity-60 text-white text-sm font-bold inline-flex items-center gap-2"
+                    >
+                      {busy && <Loader2 className="w-4 h-4 animate-spin" />}
+                      <span>
+                        {uploadingVideos.length > 0
+                          ? `Uploading videos... ${videoPct}%`
+                          : editingProduct
+                            ? 'Save Changes'
+                            : 'Create Product'}
+                      </span>
+                    </button>
+                  );
+                })()}
               </div>
             </form>
           </div>

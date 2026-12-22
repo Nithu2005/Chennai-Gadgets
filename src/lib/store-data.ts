@@ -122,6 +122,10 @@ export async function fetchStoreSettings(): Promise<StoreSettings> {
         typeof data.free_shipping_limit === 'number'
           ? data.free_shipping_limit
           : DEFAULT_STORE_SETTINGS.free_shipping_limit,
+      online_payment_enabled:
+        typeof data.online_payment_enabled === 'boolean'
+          ? data.online_payment_enabled
+          : DEFAULT_STORE_SETTINGS.online_payment_enabled,
       cod_enabled:
         typeof data.cod_enabled === 'boolean'
           ? data.cod_enabled
@@ -144,6 +148,21 @@ export async function fetchStoreSettings(): Promise<StoreSettings> {
           : {},
       policies:
         data.policies && typeof data.policies === 'object' ? data.policies : {},
+      notification_settings:
+        data.notification_settings && typeof data.notification_settings === 'object'
+          ? {
+              ...DEFAULT_STORE_SETTINGS.notification_settings!,
+              ...data.notification_settings,
+            }
+          : DEFAULT_STORE_SETTINGS.notification_settings,
+      post_purchase_coupon_settings:
+        data.post_purchase_coupon_settings &&
+        typeof data.post_purchase_coupon_settings === 'object'
+          ? {
+              ...DEFAULT_STORE_SETTINGS.post_purchase_coupon_settings!,
+              ...data.post_purchase_coupon_settings,
+            }
+          : DEFAULT_STORE_SETTINGS.post_purchase_coupon_settings,
     };
   } catch {
     return DEFAULT_STORE_SETTINGS;

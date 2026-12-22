@@ -1,11 +1,14 @@
 import { NextResponse } from 'next/server';
-import { sendOrderConfirmationEmails } from '@/lib/email';
+import {
+  dispatchBackgroundTask,
+  notifyOwnerForOrderOnce,
+  recordOrderEvent,
+} from '@/lib/notifications/owner';
 import {
   computeAuthoritativeOrder,
   deductStockAtomically,
   enforceCodRateLimit,
   extractClientIp,
-  generateOrderNumber,
   insertNormalizedOrderItems,
   upsertCustomerFromOrder,
   validateCheckoutInput,
@@ -44,6 +47,7 @@ export async function POST(request: Request) {
   try {
     const {
       service,
+      coupon,
       couponCode,
       snapshots,
       totals,
@@ -63,17 +67,16 @@ export async function POST(request: Request) {
       );
     }
 
-    const orderNumber = await generateOrderNumber(service);
     const customerId = await upsertCustomerFromOrder({
       input: parsed.data,
       orderTotal: totals.total,
       incrementSpent: true,
     });
 
+    // Omit order_number so Postgres DEFAULT ('CG-' || nextval('order_seq')) generates it atomically
     const { data: insertedOrder, error: insertErr } = await service
       .from('orders')
       .insert({
-        order_number: orderNumber,
         customer_id: customerId,
         user_id: parsed.data.userId,
         customer_name: parsed.data.name,
@@ -87,6 +90,7 @@ export async function POST(request: Request) {
         state: parsed.data.state,
         items: snapshots,
         subtotal: totals.subtotal,
+        coupon_id: coupon?.id ?? null,
         coupon_code: couponCode,
         coupon_discount: totals.couponDiscount,
         prepaid_discount: 0,
@@ -101,9 +105,11 @@ export async function POST(request: Request) {
         estimated_delivery_date: pincodeInfo.estimatedDeliveryDate,
         stock_deducted: false,
         marketing_consent: parsed.data.marketingConsent,
+        consent_messages: parsed.data.consentMessages,
+        consent_at: parsed.data.consentMessages ? new Date().toISOString() : null,
         created_ip: clientIp,
       })
-      .select('id')
+      .select('id, order_number')
       .single();
 
     if (insertErr || !insertedOrder) {
@@ -124,6 +130,18 @@ export async function POST(request: Request) {
       );
     }
 
+    const orderNumber = insertedOrder.order_number;
+
+    // Atomically mark used coupon before finalizing COD order (never allows double use)
+    if (coupon) {
+      const { markCouponUsedAtomically } = await import('@/lib/coupons/post-purchase');
+      const usedRes = await markCouponUsedAtomically(service, coupon.id, insertedOrder.id);
+      if (!usedRes.ok) {
+        await service.from('orders').delete().eq('id', insertedOrder.id);
+        return NextResponse.json({ error: usedRes.error }, { status: 409 });
+      }
+    }
+
     // Atomically verify & deduct stock
     const stockRes = await deductStockAtomically(
       service,
@@ -131,32 +149,31 @@ export async function POST(request: Request) {
       snapshots
     );
     if (!stockRes.ok) {
+      if (coupon) {
+        const { releaseCouponForOrder } = await import('@/lib/coupons/post-purchase');
+        await releaseCouponForOrder(service, insertedOrder.id, 'Stock deduction failed');
+      }
       await service.from('orders').delete().eq('id', insertedOrder.id);
       return NextResponse.json({ error: stockRes.error }, { status: 409 });
     }
 
     await insertNormalizedOrderItems(service, insertedOrder.id, snapshots, 'cod');
+    await recordOrderEvent(
+      service,
+      insertedOrder.id,
+      'placed',
+      `Cash on Delivery order ${orderNumber} placed (${totals.total} INR)`
+    );
 
-    await sendOrderConfirmationEmails({
-      orderNumber,
-      customerName: parsed.data.name,
-      customerPhone: parsed.data.phone,
-      customerEmail: parsed.data.email,
-      shippingAddress: parsed.data.address,
-      city: parsed.data.city,
-      state: parsed.data.state,
-      pincode: parsed.data.pincode,
-      items: snapshots,
-      subtotal: totals.subtotal,
-      discountAmount: totals.couponDiscount,
-      deliveryCharge: totals.deliveryCharge,
-      totalAmount: totals.total,
-      paymentMethod: 'cod',
-      paymentStatus: 'cod_pending',
-      estimatedDeliveryDate: pincodeInfo.estimatedDeliveryDate,
-    });
+    const { issuePostPurchaseCouponForOrder } = await import('@/lib/coupons/post-purchase');
+    await issuePostPurchaseCouponForOrder(insertedOrder.id);
 
     revalidateStorefrontPages(snapshots.map((s) => s.product_id));
+
+    // Notify owner immediately in background (never blocks checkout)
+    dispatchBackgroundTask(
+      notifyOwnerForOrderOnce(insertedOrder.id, { trigger: 'cod_order' })
+    );
 
     const receiptToken = createOrderReceiptToken(orderNumber);
     const res = NextResponse.json(

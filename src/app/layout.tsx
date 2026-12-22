@@ -91,7 +91,7 @@ export default function RootLayout({
 }>) {
   const localBusinessJsonLd = {
     '@context': 'https://schema.org',
-    '@type': 'LocalBusiness',
+    '@type': 'Store',
     name: SITE_CONFIG.name,
     description: `${SITE_CONFIG.name} — ${SITE_CONFIG.tagline}`,
     url: SITE_CONFIG.siteUrl,
@@ -99,6 +99,12 @@ export default function RootLayout({
     logo: `${SITE_CONFIG.siteUrl}${SITE_CONFIG.logo.main}`,
     telephone: `+${SITE_CONFIG.phoneE164}`,
     email: SITE_CONFIG.email,
+    founder: {
+      '@type': 'Person',
+      name: SITE_CONFIG.ownerName,
+    },
+    openingHours: SITE_CONFIG.businessHours,
+    priceRange: '₹',
     address: {
       '@type': 'PostalAddress',
       ...SITE_CONFIG.structuredAddress,

@@ -1,8 +1,8 @@
 import { NextResponse } from 'next/server';
+import { recordOrderEvent } from '@/lib/notifications/owner';
 import {
   computeAuthoritativeOrder,
   extractClientIp,
-  generateOrderNumber,
   insertNormalizedOrderItems,
   upsertCustomerFromOrder,
   validateCheckoutInput,
@@ -12,6 +12,7 @@ import {
   createRazorpayOrder,
   getRazorpayConfig,
 } from '@/lib/razorpay';
+import { fetchStoreSettings } from '@/lib/store-data';
 
 export async function POST(request: Request) {
   let raw: unknown;
@@ -32,12 +33,23 @@ export async function POST(request: Request) {
     );
   }
 
+  const storeSettings = await fetchStoreSettings();
+  if (!storeSettings.online_payment_enabled) {
+    return NextResponse.json(
+      {
+        error:
+          'Online payment is currently unavailable. Please choose Cash on Delivery.',
+      },
+      { status: 400 }
+    );
+  }
+
   const rzpConfig = getRazorpayConfig();
   if (!rzpConfig.isConfigured) {
     return NextResponse.json(
       {
         error:
-          'Online payment (Razorpay) is not configured yet. Please add NEXT_PUBLIC_RAZORPAY_KEY_ID and RAZORPAY_KEY_SECRET in environment variables or choose Cash on Delivery.',
+          'Online payment is temporarily unavailable. Please choose Cash on Delivery.',
       },
       { status: 503 }
     );
@@ -46,6 +58,7 @@ export async function POST(request: Request) {
   try {
     const {
       service,
+      coupon,
       couponCode,
       snapshots,
       totals,
@@ -65,26 +78,16 @@ export async function POST(request: Request) {
       );
     }
 
-    const orderNumber = await generateOrderNumber(service);
     const customerId = await upsertCustomerFromOrder({
       input: parsed.data,
       orderTotal: totals.total,
       incrementSpent: false,
     });
 
-    const razorpayOrder = await createRazorpayOrder({
-      amountInPaise: totals.totalPaise,
-      receipt: orderNumber,
-      notes: {
-        order_number: orderNumber,
-        customer_phone: parsed.data.phone,
-      },
-    });
-
+    // Omit order_number so Postgres DEFAULT ('CG-' || nextval('order_seq')) assigns it atomically
     const { data: insertedOrder, error: insertErr } = await service
       .from('orders')
       .insert({
-        order_number: orderNumber,
         customer_id: customerId,
         user_id: parsed.data.userId,
         customer_name: parsed.data.name,
@@ -98,6 +101,7 @@ export async function POST(request: Request) {
         state: parsed.data.state,
         items: snapshots,
         subtotal: totals.subtotal,
+        coupon_id: coupon?.id ?? null,
         coupon_code: couponCode,
         coupon_discount: totals.couponDiscount,
         prepaid_discount: totals.prepaidDiscount,
@@ -109,30 +113,92 @@ export async function POST(request: Request) {
         payment_method: 'online',
         payment_status: 'pending',
         order_status: 'placed',
-        razorpay_order_id: razorpayOrder.id,
+        razorpay_order_id: '',
         estimated_delivery_date: pincodeInfo.estimatedDeliveryDate,
         stock_deducted: false,
         marketing_consent: parsed.data.marketingConsent,
+        consent_messages: parsed.data.consentMessages,
+        consent_at: parsed.data.consentMessages ? new Date().toISOString() : null,
         created_ip: extractClientIp(request),
       })
-      .select('id')
+      .select('id, order_number')
       .single();
 
     if (insertErr || !insertedOrder) {
-      throw new Error(insertErr?.message || 'Unable to create order.');
+      const msg = insertErr?.message || '';
+      if (msg.includes('public.orders') || insertErr?.code === 'PGRST205') {
+        return NextResponse.json(
+          {
+            error:
+              'Order tables are not created in Supabase yet. Run supabase/migration_v4.sql in your Supabase SQL Editor.',
+          },
+          { status: 503 }
+        );
+      }
+      throw new Error(msg || 'Unable to create order.');
     }
 
-    await insertNormalizedOrderItems(service, insertedOrder.id, snapshots, 'online');
+    const orderNumber = insertedOrder.order_number;
 
-    return NextResponse.json({
-      orderNumber,
-      razorpayOrderId: razorpayOrder.id,
-      amountPaise: razorpayOrder.amount,
-      currency: razorpayOrder.currency,
-      keyId: rzpConfig.keyId,
-      totals,
-      receiptToken: createOrderReceiptToken(orderNumber),
-    });
+    // Atomically reserve single-use coupon before Razorpay payment popup opens
+    if (coupon) {
+      const { reserveCouponAtomically } = await import('@/lib/coupons/post-purchase');
+      const resv = await reserveCouponAtomically(service, coupon, insertedOrder.id);
+      if (!resv.ok) {
+        await service.from('orders').delete().eq('id', insertedOrder.id);
+        return NextResponse.json({ error: resv.error }, { status: 409 });
+      }
+    }
+
+    try {
+      const razorpayOrder = await createRazorpayOrder({
+        amountInPaise: totals.totalPaise,
+        receipt: orderNumber,
+        notes: {
+          order_number: orderNumber,
+          customer_phone: parsed.data.phone,
+        },
+      });
+
+      await service
+        .from('orders')
+        .update({ razorpay_order_id: razorpayOrder.id })
+        .eq('id', insertedOrder.id);
+
+      await insertNormalizedOrderItems(service, insertedOrder.id, snapshots, 'online');
+      await recordOrderEvent(
+        service,
+        insertedOrder.id,
+        'placed',
+        `Online order ${orderNumber} initialized (Razorpay ${razorpayOrder.id})`
+      );
+
+      return NextResponse.json({
+        orderNumber,
+        razorpayOrderId: razorpayOrder.id,
+        amountPaise: razorpayOrder.amount,
+        currency: razorpayOrder.currency,
+        keyId: rzpConfig.keyId,
+        totals,
+        receiptToken: createOrderReceiptToken(orderNumber),
+      });
+    } catch (rzpErr) {
+      await service
+        .from('orders')
+        .update({ payment_status: 'failed' })
+        .eq('id', insertedOrder.id);
+      if (coupon) {
+        const { releaseCouponForOrder } = await import('@/lib/coupons/post-purchase');
+        await releaseCouponForOrder(service, insertedOrder.id, 'Razorpay order initialization failed');
+      }
+      await recordOrderEvent(
+        service,
+        insertedOrder.id,
+        'payment_failed',
+        `Razorpay order creation failed: ${rzpErr instanceof Error ? rzpErr.message : 'unknown'}`
+      );
+      throw rzpErr;
+    }
   } catch (err) {
     return NextResponse.json(
       {

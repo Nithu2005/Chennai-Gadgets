@@ -1,10 +1,7 @@
 import { NextResponse } from 'next/server';
 import { requireOwnerSession } from '@/lib/auth/owner';
-import { restoreStockAtomically } from '@/lib/orders/server';
-import { normalizeOrderStatus } from '@/lib/pricing';
-import { revalidateStorefrontPages } from '@/lib/revalidate-store';
+import { updateAdminOrderById } from '@/lib/orders/admin';
 import { createServiceRoleClient } from '@/lib/supabase/server';
-import type { OrderItemSnapshot } from '@/types/store';
 
 const VALID_ORDER_STATUSES = [
   'placed',
@@ -73,6 +70,8 @@ export async function PATCH(request: Request) {
     order_status?: unknown;
     payment_status?: unknown;
     tracking_number?: unknown;
+    owner_notes?: unknown;
+    mark_seen?: unknown;
   };
   try {
     body = await request.json();
@@ -85,67 +84,24 @@ export async function PATCH(request: Request) {
     return NextResponse.json({ error: 'Order ID is required.' }, { status: 400 });
   }
 
-  const service = createServiceRoleClient() ?? auth.supabase;
-  const { data: existing } = await service
-    .from('orders')
-    .select('*')
-    .eq('id', id)
-    .maybeSingle();
-
-  if (!existing) {
-    return NextResponse.json({ error: 'Order not found.' }, { status: 404 });
-  }
-
-  const updates: Record<string, unknown> = {
-    updated_at: new Date().toISOString(),
-  };
-
   if (body.order_status !== undefined) {
-    const normalized = normalizeOrderStatus(body.order_status);
-    if (!VALID_ORDER_STATUSES.includes(normalized)) {
+    const raw = String(body.order_status).trim().toLowerCase();
+    if (!VALID_ORDER_STATUSES.includes(raw as (typeof VALID_ORDER_STATUSES)[number])) {
       return NextResponse.json({ error: 'Invalid order status.' }, { status: 400 });
     }
-    updates.order_status = normalized;
   }
-
   if (body.payment_status !== undefined) {
     const ps = String(body.payment_status).trim().toLowerCase();
-    if (
-      !VALID_PAYMENT_STATUSES.includes(
-        ps as (typeof VALID_PAYMENT_STATUSES)[number]
-      )
-    ) {
+    if (!VALID_PAYMENT_STATUSES.includes(ps as (typeof VALID_PAYMENT_STATUSES)[number])) {
       return NextResponse.json({ error: 'Invalid payment status.' }, { status: 400 });
     }
-    updates.payment_status = ps;
   }
 
-  if (body.tracking_number !== undefined) {
-    updates.tracking_number = String(body.tracking_number ?? '').trim();
+  const service = createServiceRoleClient() ?? auth.supabase;
+  const result = await updateAdminOrderById(service, id, body);
+  if (!result.ok) {
+    return NextResponse.json({ error: result.error }, { status: result.status });
   }
 
-  const { data: updated, error } = await service
-    .from('orders')
-    .update(updates)
-    .eq('id', id)
-    .select('*')
-    .single();
-
-  if (error) {
-    return NextResponse.json({ error: error.message }, { status: 400 });
-  }
-
-  if (
-    updates.order_status === 'cancelled' &&
-    normalizeOrderStatus(existing.order_status) !== 'cancelled' &&
-    existing.stock_deducted
-  ) {
-    const items = Array.isArray(existing.items)
-      ? (existing.items as OrderItemSnapshot[])
-      : [];
-    await restoreStockAtomically(service, existing.id, items);
-    revalidateStorefrontPages(items.map((i) => i.product_id));
-  }
-
-  return NextResponse.json({ order: updated });
+  return NextResponse.json({ order: result.order, events: result.events });
 }

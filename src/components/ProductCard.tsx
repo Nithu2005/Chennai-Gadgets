@@ -353,7 +353,9 @@ export function ProductCard({
           </Link>
           <div className="mt-1.5 space-y-1">
             <div className="flex items-baseline justify-between gap-2 text-xs">
-              <span className="text-rg-muted-on-white">Cash on Delivery:</span>
+              <span className="text-rg-muted-on-white">
+                {settings.online_payment_enabled ? 'Cash on Delivery:' : 'Price:'}
+              </span>
               <span className="flex items-baseline gap-1.5 font-bold text-rg-rosewood">
                 <span>{formatINR(dual.codPrice)}</span>
                 {discountPct && product.mrp && (
@@ -363,7 +365,7 @@ export function ProductCard({
                 )}
               </span>
             </div>
-            {dual.isEligible && (
+            {settings.online_payment_enabled && dual.isEligible && (
               <>
                 <div className="flex items-baseline justify-between gap-2">
                   <span className="inline-flex items-center gap-1 text-xs font-bold text-emerald-700">
@@ -380,6 +382,13 @@ export function ProductCard({
                   Pay online and save {formatINR(dual.savings)}
                 </p>
               </>
+            )}
+            {(settings.online_payment_enabled && dual.isEligible
+              ? dual.prepaidPrice
+              : dual.codPrice) >= settings.free_shipping_limit && (
+              <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-700 text-[10px] font-extrabold">
+                Free shipping
+              </span>
             )}
           </div>
           <div className="mt-auto pt-2.5 grid grid-cols-3 gap-1.5">
@@ -509,7 +518,9 @@ export function ProductCard({
         {/* Dual COD / Prepaid Pricing */}
         <div className="mt-1.5 space-y-0.5 rounded-xl bg-rg-blush/60 border border-rg-border/70 px-2 py-1.5">
           <div className="flex items-baseline justify-between gap-1 text-[11px] leading-tight">
-            <span className="text-rg-muted-on-white truncate">COD:</span>
+            <span className="text-rg-muted-on-white truncate">
+              {settings.online_payment_enabled ? 'COD:' : 'Price:'}
+            </span>
             <span className="flex items-baseline gap-1 font-bold text-rg-rosewood tabular-nums shrink-0">
               <span>{formatINR(dual.codPrice)}</span>
               {discountPct && product.mrp && (
@@ -520,7 +531,7 @@ export function ProductCard({
             </span>
           </div>
 
-          {dual.isEligible ? (
+          {settings.online_payment_enabled && dual.isEligible ? (
             <>
               <div className="flex items-center justify-between gap-1 leading-tight">
                 <span className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-700 min-w-0">
@@ -538,6 +549,14 @@ export function ProductCard({
               </p>
             </>
           ) : null}
+
+          {(settings.online_payment_enabled && dual.isEligible
+            ? dual.prepaidPrice
+            : dual.codPrice) >= settings.free_shipping_limit && (
+            <span className="inline-flex items-center px-1.5 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-700 text-[9px] font-extrabold">
+              Free shipping
+            </span>
+          )}
         </div>
 
         {showActionButtons && (

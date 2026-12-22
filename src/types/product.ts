@@ -22,6 +22,24 @@ export type ProductTag = (typeof PRODUCT_TAGS)[number];
 
 export type ProductSpecifications = Record<string, string>;
 
+export type ProductVideoProvider = 'upload' | 'youtube' | 'vimeo' | 'file';
+
+export interface ProductVideo {
+  id: string;
+  product_id?: string;
+  provider: ProductVideoProvider;
+  external_id?: string | null;
+  external_url?: string | null;
+  storage_path?: string | null;
+  public_url: string;
+  poster_url: string;
+  duration_seconds: number | null;
+  size_bytes: number | null;
+  mime_type: string | null;
+  position: number;
+  created_at?: string;
+}
+
 export interface Product {
   id: string;
   name: string;
@@ -48,6 +66,7 @@ export interface Product {
   rating_count: number;
   show_in_new_arrivals: boolean;
   in_stock: boolean;
+  videos?: ProductVideo[];
   created_at: string;
 }
 
@@ -65,6 +84,7 @@ export interface ProductInput {
   image_url: string;
   extra_images: string[];
   images: string[];
+  videos?: ProductVideo[];
   specifications: ProductSpecifications;
   warranty: string;
   tags: string[];
