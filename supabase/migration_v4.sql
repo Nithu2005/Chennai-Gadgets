@@ -328,6 +328,20 @@ ALTER TABLE public.orders
   ADD COLUMN IF NOT EXISTS created_ip TEXT NOT NULL DEFAULT '',
   ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW();
 
+SELECT setval(
+  'public.order_seq',
+  GREATEST(
+    10000,
+    COALESCE(
+      (SELECT MAX(NULLIF(REGEXP_REPLACE(order_number, '^CG-', ''), '')::BIGINT)
+       FROM public.orders
+       WHERE order_number ~ '^CG-[0-9]+$'),
+      10000
+    )
+  ),
+  true
+);
+
 -- Drop old restrictive constraints if present from v3 and replace with v4 constraints
 ALTER TABLE public.orders DROP CONSTRAINT IF EXISTS orders_payment_method_check;
 ALTER TABLE public.orders ADD CONSTRAINT orders_payment_method_check
