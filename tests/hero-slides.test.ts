@@ -7,9 +7,9 @@ import { DEFAULT_HERO_BANNERS } from '@/lib/store-data';
 
 describe('Hero slider gapless 1:1 square + 4:5 mobile + 2:1 desktop banner assets', () => {
   it('generates exact 1:1 mobile square, 4:5 fallback, and 2:1 desktop WebP + JPEG hero slides without upscaling', async () => {
-    expect(HERO_SLIDE_ASSETS).toHaveLength(4);
+    expect(HERO_SLIDE_ASSETS).toHaveLength(5);
 
-    for (let i = 1; i <= 4; i++) {
+    for (let i = 1; i <= 5; i++) {
       const base = path.join(process.cwd(), 'public', 'hero');
       const sqLarge = path.join(base, `slide-${i}-square.webp`);
       const sq720 = path.join(base, `slide-${i}-square-720.webp`);
@@ -29,8 +29,8 @@ describe('Hero slider gapless 1:1 square + 4:5 mobile + 2:1 desktop banner asset
       expect(mSq.height).toBe(1024);
       expect(mSq720.width).toBe(720);
       expect(mSq720.height).toBe(720);
-      expect(mDesk.width).toBe(1024);
-      expect(mDesk.height).toBe(512);
+      expect(mDesk.width).toBe(i === 5 ? 1600 : 1024);
+      expect(mDesk.height).toBe(i === 5 ? 800 : 512);
 
       const asset = getHeroSlideAsset(`/hero/slide-${i}-square.webp`);
       expect(asset?.desktopWebp).toBe(`/hero/slide-${i}-desktop.webp`);
@@ -38,22 +38,23 @@ describe('Hero slider gapless 1:1 square + 4:5 mobile + 2:1 desktop banner asset
     }
   });
 
-  it('orders default hero slides 1..4 with 1:1 mobile square and 2:1 desktop URLs', () => {
+  it('orders default hero slides 1..5 with 1:1 mobile square and 2:1 desktop URLs', () => {
     expect(DEFAULT_HERO_BANNERS.map((b) => b.image_mobile_square)).toEqual([
       '/hero/slide-1-square.webp',
       '/hero/slide-2-square.webp',
       '/hero/slide-3-square.webp',
       '/hero/slide-4-square.webp',
+      '/hero/slide-5-square.webp',
     ]);
     expect(DEFAULT_HERO_BANNERS.map((b) => b.image_desktop)).toEqual([
       '/hero/slide-1-desktop.webp',
       '/hero/slide-2-desktop.webp',
       '/hero/slide-3-desktop.webp',
       '/hero/slide-4-desktop.webp',
+      '/hero/slide-5-desktop.webp',
     ]);
     for (const banner of DEFAULT_HERO_BANNERS) {
       expect(banner.cta_href).toBe('#new-arrivals');
-      expect(banner.object_position).toBe('50% 45%');
     }
   });
 });

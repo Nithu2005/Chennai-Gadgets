@@ -69,6 +69,22 @@ export const DEFAULT_HERO_BANNERS: HeroBanner[] = [
     is_active: true,
     created_at: '',
   },
+  {
+    id: 'default-slide-5',
+    title: 'Chennai Gadgets — Official Brand Store',
+    subtitle: 'Watches | Mobile Accessories | Fitness Bands | AI Glasses',
+    cta_text: 'Shop Now',
+    cta_href: '#new-arrivals',
+    image_url: '/hero/slide-5-mobile.webp',
+    image_mobile_square: '/hero/slide-5-square.webp',
+    image_desktop: '/hero/slide-5-desktop.webp',
+    desktop_auto_generated: false,
+    object_position: '50% 50%',
+    bg_gradient: 'cover',
+    sort_order: 5,
+    is_active: true,
+    created_at: '',
+  },
 ];
 
 function sanitizeLegacyAddress(addr: unknown): string {

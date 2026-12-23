@@ -47,8 +47,6 @@ export function CustomerOtpGate() {
   const [phone, setPhone] = useState('');
   const [name, setName] = useState('');
   const [otp, setOtp] = useState('');
-  const [previewOtp, setPreviewOtp] = useState<string | null>(null);
-  const [smsSent, setSmsSent] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [resendSeconds, setResendSeconds] = useState(0);
@@ -152,8 +150,6 @@ export function CustomerOtpGate() {
         setError(data.error || 'Could not send OTP.');
         return;
       }
-      setSmsSent(Boolean(data.smsSent));
-      setPreviewOtp(typeof data.previewOtp === 'string' ? data.previewOtp : null);
       setStep('otp');
       setResendSeconds(30);
     } catch {
@@ -334,17 +330,6 @@ export function CustomerOtpGate() {
           </form>
         ) : (
           <form onSubmit={handleVerifyOtp} className="space-y-3">
-            {previewOtp && !smsSent && (
-              <div className="rounded-xl border border-emerald-300 bg-emerald-50 px-3.5 py-2.5 text-center">
-                <p className="text-[11px] font-bold text-emerald-800">
-                  Instant Verification OTP
-                </p>
-                <p className="font-mono text-xl font-extrabold tracking-widest text-emerald-700 mt-0.5">
-                  {previewOtp}
-                </p>
-              </div>
-            )}
-
             <div>
               <label
                 htmlFor="cg-otp-code"

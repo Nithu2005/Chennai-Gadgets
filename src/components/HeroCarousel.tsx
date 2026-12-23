@@ -180,21 +180,27 @@ export function HeroCarousel({ banners }: { banners: HeroBanner[] }) {
         }}
         className="relative w-full aspect-square max-h-[62svh] md:max-h-none md:aspect-[2/1] overflow-hidden md:rounded-b-2xl m-0 p-0 touch-pan-y"
       >
-        {/* Official round company logo badge on every hero banner */}
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute top-2.5 right-2.5 sm:top-4 sm:right-5 z-20 w-12 h-12 sm:w-14 sm:h-14 md:w-16 md:h-16 rounded-full bg-white/95 p-0.5 shadow-md ring-2 ring-[#E8B4A0]/90 overflow-hidden"
-        >
-          <Image
-            src={SITE_CONFIG.logo.icon192}
-            alt="Chennai Gadgets logo"
-            width={128}
-            height={128}
-            priority
-            sizes="(max-width: 639px) 48px, (max-width: 767px) 56px, 64px"
-            className="w-full h-full rounded-full object-contain block"
-          />
-        </div>
+        {/* Official round company logo badge on product banners (hidden on the dedicated brand logo slide) */}
+        {!(
+          banners[activeIndex]?.image_url?.includes('slide-5') ||
+          banners[activeIndex]?.image_desktop?.includes('slide-5') ||
+          banners[activeIndex]?.image_mobile_square?.includes('slide-5')
+        ) && (
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute top-2.5 right-2.5 sm:top-4 sm:right-5 z-20 w-12 h-12 sm:w-14 sm:h-14 md:w-16 md:h-16 rounded-full bg-white/95 p-0.5 shadow-md ring-2 ring-[#E8B4A0]/90 overflow-hidden"
+          >
+            <Image
+              src={SITE_CONFIG.logo.icon192}
+              alt="Chennai Gadgets logo"
+              width={128}
+              height={128}
+              priority
+              sizes="(max-width: 639px) 48px, (max-width: 767px) 56px, 64px"
+              className="w-full h-full rounded-full object-contain block"
+            />
+          </div>
+        )}
 
         <div
           onTransitionEnd={handleTransitionEnd}

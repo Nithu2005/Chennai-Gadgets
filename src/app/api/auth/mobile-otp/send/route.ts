@@ -4,9 +4,8 @@ import {
   CUSTOMER_OTP_CHALLENGE_COOKIE,
   createOtpChallengeToken,
 } from '@/lib/auth/customer-otp';
-import { sendSms } from '@/lib/messaging/providers';
+import { sendOtpSms } from '@/lib/messaging/providers';
 import { enforceKeyedRateLimit, extractClientIp } from '@/lib/orders/server';
-import { SITE_CONFIG } from '@/lib/siteConfig';
 
 export async function POST(request: Request) {
   let body: { phone?: unknown; name?: unknown };
@@ -45,36 +44,27 @@ export async function POST(request: Request) {
   const otp = String(crypto.randomInt(100000, 999999));
   const challengeToken = createOtpChallengeToken({ phone, name, otp });
 
-  // Attempt live DLT SMS if configured (optional). If unconfigured, return instant demo OTP
-  // cleanly inside the login dialog so customers can verify immediately without a dead end.
-  let smsSent = false;
-  try {
-    const smsRes = await sendSms({
-      toE164: `+91${phone}`,
-      vars: {
-        name: name || 'Customer',
-        orderNumber: 'LOGIN',
-        couponCode: otp,
-        couponValue: otp,
-        minOrder: '0',
-        validTill: '10 mins',
-        shopLink: SITE_CONFIG.siteUrl,
+  const smsRes = await sendOtpSms({ phone, name, otp });
+  if (!smsRes.ok) {
+    return NextResponse.json(
+      {
+        ok: false,
+        code: smsRes.unconfigured
+          ? 'OTP_GATEWAY_NOT_CONFIGURED'
+          : 'OTP_DELIVERY_FAILED',
+        error:
+          smsRes.error ||
+          'Unable to send OTP to this mobile number right now.',
       },
-      messageText: `${otp} is your OTP to sign in to ${SITE_CONFIG.name}. Valid for 10 minutes.`,
-    });
-    smsSent = Boolean(smsRes.ok);
-  } catch {
-    smsSent = false;
+      { status: smsRes.unconfigured ? 503 : 502 }
+    );
   }
 
   const res = NextResponse.json({
     ok: true,
     phone,
-    smsSent,
-    previewOtp: smsSent ? undefined : otp,
-    message: smsSent
-      ? `OTP sent via SMS to +91 ${phone}.`
-      : `Verification OTP generated for +91 ${phone}.`,
+    channel: smsRes.channel || 'sms',
+    message: `OTP sent to +91 ${phone}. Check your SMS inbox.`,
   });
 
   const isHttps =

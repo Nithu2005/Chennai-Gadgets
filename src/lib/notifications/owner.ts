@@ -6,6 +6,7 @@ import {
   sendOwnerNewOrderEmail,
 } from '@/lib/email';
 import { formatINR } from '@/lib/format';
+import { sendAutomaticCustomerWhatsAppInvoice } from '@/lib/messaging/providers';
 import { DEFAULT_STORE_SETTINGS, isOnlinePaymentMethod } from '@/lib/pricing';
 import { SITE_CONFIG } from '@/lib/siteConfig';
 import { createServiceRoleClient } from '@/lib/supabase/server';
@@ -497,7 +498,64 @@ export async function notifyOwnerForOrderOnce(
       }
     })(),
 
-    // Future WA Cloud API hook
+    // E) Automatic WhatsApp Invoice to Customer Number (Meta Cloud API / Twilio WhatsApp)
+    (async () => {
+      try {
+        const waRes = await withRetry(
+          () =>
+            sendAutomaticCustomerWhatsAppInvoice({
+              order_number: order.order_number,
+              created_at: order.created_at,
+              customer_name: order.customer_name,
+              customer_phone: order.customer_phone,
+              shipping_address: order.shipping_address,
+              city: order.city,
+              state: order.state,
+              pincode: order.pincode,
+              items,
+              subtotal: order.subtotal,
+              prepaid_discount: order.prepaid_discount,
+              coupon_discount: order.coupon_discount,
+              discount_amount: order.discount_amount,
+              coupon_code: order.coupon_code,
+              delivery_charge:
+                order.delivery_charge ?? order.shipping_charge ?? 0,
+              shipping_charge:
+                order.shipping_charge ?? order.delivery_charge ?? 0,
+              total_amount: order.total_amount,
+              total: order.total_amount,
+              payment_method: order.payment_method,
+              payment_status: order.payment_status,
+              order_status: order.order_status,
+              courier_name: order.courier_name,
+              tracking_number: order.tracking_number,
+              estimated_delivery_date: order.estimated_delivery_date,
+            }),
+          3,
+          300
+        );
+        await recordOrderEvent(
+          service,
+          order.id,
+          waRes.ok
+            ? 'customer_whatsapp_invoice_sent'
+            : waRes.skipped
+              ? 'customer_whatsapp_invoice_skipped'
+              : 'customer_whatsapp_invoice_failed',
+          waRes.ok
+            ? `Automatic WhatsApp invoice sent via ${waRes.channel || 'whatsapp'} (${waRes.providerMessageId || 'ok'})`
+            : `WhatsApp invoice skipped/failed: ${waRes.error || 'unconfigured'}`
+        );
+      } catch (err) {
+        await recordOrderEvent(
+          service,
+          order.id,
+          'customer_whatsapp_invoice_failed',
+          `Automatic WhatsApp invoice error: ${err instanceof Error ? err.message : 'unknown'}`
+        );
+      }
+    })(),
+
     sendWhatsAppOwnerAlert(order),
   ]);
 

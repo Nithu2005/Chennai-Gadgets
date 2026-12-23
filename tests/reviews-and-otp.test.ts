@@ -6,6 +6,10 @@ import {
   verifyOtpChallengeToken,
 } from '@/lib/auth/customer-otp';
 import {
+  sendAutomaticCustomerWhatsAppInvoice,
+  sendOtpSms,
+} from '@/lib/messaging/providers';
+import {
   MAX_REVIEW_PHOTOS,
   parseReviewPhotoUrls,
   serializeReviewPhotoUrls,
@@ -89,5 +93,44 @@ describe('Customer Mobile OTP Challenge & Session Tokens', () => {
     expect(decoded?.name).toBe('Anitha');
 
     expect(verifyCustomerSessionToken(`${sess}tamper`)).toBeNull();
+  });
+
+  it('requires real SMS / WhatsApp API credentials instead of returning fake OTP or skipping silently with wrong error', async () => {
+    const otpRes = await sendOtpSms({
+      phone: '9876543210',
+      otp: '123456',
+      name: 'Test',
+    });
+    expect(otpRes.ok).toBe(false);
+    expect(otpRes.unconfigured).toBe(true);
+
+    const waRes = await sendAutomaticCustomerWhatsAppInvoice({
+      order_number: 'CG-10001',
+      created_at: '2026-12-23T15:00:00.000Z',
+      customer_name: 'Test Buyer',
+      customer_phone: '9876543210',
+      shipping_address: '10 Gandhi St',
+      city: 'Chennai',
+      state: 'Tamil Nadu',
+      pincode: '600078',
+      items: [
+        {
+          product_id: '11111111-1111-4111-8111-111111111111',
+          name: 'Watch',
+          price: 800,
+          quantity: 1,
+          image_url: '/categories/women-watches.webp',
+          category: "Women's Watches",
+        },
+      ],
+      subtotal: 800,
+      total_amount: 600,
+      payment_method: 'online',
+      payment_status: 'paid',
+      order_status: 'confirmed',
+    });
+    expect(waRes.ok).toBe(false);
+    expect(waRes.skipped).toBe(true);
+    expect(waRes.unconfigured).toBe(true);
   });
 });
