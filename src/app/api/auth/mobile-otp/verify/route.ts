@@ -95,11 +95,15 @@ export async function POST(request: Request) {
     },
   });
 
+  const isHttps =
+    request.headers.get('x-forwarded-proto') === 'https' ||
+    request.url.startsWith('https://');
+
   res.cookies.delete(CUSTOMER_OTP_CHALLENGE_COOKIE);
   res.cookies.set(CUSTOMER_SESSION_COOKIE, sessionToken, {
     httpOnly: true,
     sameSite: 'lax',
-    secure: process.env.NODE_ENV === 'production',
+    secure: isHttps,
     path: '/',
     maxAge: 30 * 24 * 60 * 60,
   });

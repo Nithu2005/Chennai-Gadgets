@@ -77,10 +77,14 @@ export async function POST(request: Request) {
       : `Verification OTP generated for +91 ${phone}.`,
   });
 
+  const isHttps =
+    request.headers.get('x-forwarded-proto') === 'https' ||
+    request.url.startsWith('https://');
+
   res.cookies.set(CUSTOMER_OTP_CHALLENGE_COOKIE, challengeToken, {
     httpOnly: true,
     sameSite: 'lax',
-    secure: process.env.NODE_ENV === 'production',
+    secure: isHttps,
     path: '/',
     maxAge: 10 * 60,
   });
