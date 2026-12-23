@@ -2778,7 +2778,7 @@ export function AdminDashboardClient({
                           : 'bg-amber-100 text-amber-800'
                       }`}
                     >
-                      Email: {notifBackendStatus.emailConfigured ? 'Ready' : 'Needs RESEND_API_KEY'}
+                      Email: {notifBackendStatus.emailConfigured ? 'Ready' : 'Needs SMTP or RESEND_API_KEY'}
                     </span>
                     <span
                       className={`px-2 py-0.5 rounded-full ${

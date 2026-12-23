@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { requireOwnerSession } from '@/lib/auth/owner';
+import { isEmailDeliveryConfigured } from '@/lib/email';
 import {
   getTelegramConfig,
   getVapidConfig,
@@ -29,10 +30,7 @@ export async function GET() {
     vapidConfigured: vapid.isConfigured,
     vapidPublicKey: vapid.publicKey,
     telegramConfigured: telegram.isConfigured,
-    emailConfigured: Boolean(
-      process.env.RESEND_API_KEY &&
-        !process.env.RESEND_API_KEY.includes('your_resend_api_key')
-    ),
+    emailConfigured: isEmailDeliveryConfigured(),
     subscriptionCount,
   });
 }

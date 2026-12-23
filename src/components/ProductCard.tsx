@@ -3,7 +3,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import Image from 'next/image';
 import Link from 'next/link';
-import { Check, Heart, ShoppingCart, Star, Zap } from 'lucide-react';
+import { Check, Heart, Minus, Plus, Star, Zap } from 'lucide-react';
 import { WhatsAppIcon } from '@/components/StoreLogo';
 import { useCart } from '@/context/CartContext';
 import { useStoreCustomer } from '@/context/StoreCustomerContext';
@@ -277,10 +277,16 @@ export function ProductCard({
   compactActions?: boolean;
   className?: string;
 }) {
-  const { addItem } = useCart();
+  const { items, addItem, updateQuantity } = useCart();
   const { isWishlisted, toggleWishlist } = useStoreCustomer();
   const settings = useStoreSettings();
   const [justAdded, setJustAdded] = useState(false);
+
+  const cartQty = items.find((i) => i.product.id === product.id)?.quantity ?? 0;
+  const maxStockQty =
+    typeof product.stock_count === 'number' && product.stock_count > 0
+      ? Math.min(20, product.stock_count)
+      : 20;
 
   const buildEnquiryMessage = useCallback(
     (origin: string) =>
@@ -392,21 +398,51 @@ export function ProductCard({
             )}
           </div>
           <div className="mt-auto pt-2.5 grid grid-cols-3 gap-1.5">
-            <button
-              type="button"
-              disabled={!product.in_stock}
-              onClick={handleAddToCart}
-              className={`min-h-[44px] px-2 rounded-xl text-[11px] sm:text-xs font-bold inline-flex items-center justify-center gap-1 transition-colors ${
-                !product.in_stock
-                  ? 'bg-rg-tile text-rg-muted cursor-not-allowed'
-                  : justAdded
-                    ? 'bg-emerald-600 text-white'
-                    : 'bg-rg-primary hover:bg-rg-primary-hover text-white'
-              }`}
-            >
-              <ShoppingCart className="w-3.5 h-3.5 shrink-0" />
-              <span>{justAdded ? 'Added' : 'Add to Cart'}</span>
-            </button>
+            {cartQty > 0 && product.in_stock ? (
+              <div className="min-h-[44px] flex items-center justify-between rounded-xl border border-rg-primary bg-rg-tile px-1">
+                <button
+                  type="button"
+                  onClick={() => updateQuantity(product.id, cartQty - 1)}
+                  aria-label={`Decrease quantity for ${product.name}`}
+                  className="p-1.5 text-rg-rosewood hover:text-rg-accent font-bold"
+                >
+                  <Minus className="w-3.5 h-3.5" />
+                </button>
+                <span className="text-xs font-extrabold text-rg-rosewood tabular-nums">
+                  {cartQty}
+                </span>
+                <button
+                  type="button"
+                  onClick={() =>
+                    updateQuantity(product.id, Math.min(maxStockQty, cartQty + 1))
+                  }
+                  aria-label={`Add one more ${product.name}`}
+                  className="p-1.5 text-rg-rosewood hover:text-rg-accent font-bold"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            ) : (
+              <button
+                type="button"
+                disabled={!product.in_stock}
+                onClick={handleAddToCart}
+                className={`min-h-[44px] px-2 rounded-xl text-[11px] sm:text-xs font-bold inline-flex items-center justify-center gap-1 transition-colors ${
+                  !product.in_stock
+                    ? 'bg-rg-tile text-rg-muted cursor-not-allowed'
+                    : justAdded
+                      ? 'bg-emerald-600 text-white'
+                      : 'bg-rg-primary hover:bg-rg-primary-hover text-white'
+                }`}
+              >
+                {justAdded ? (
+                  <Check className="w-3.5 h-3.5 shrink-0" />
+                ) : (
+                  <Plus className="w-3.5 h-3.5 shrink-0" />
+                )}
+                <span>{justAdded ? 'Added' : 'Add'}</span>
+              </button>
+            )}
             {product.in_stock ? (
               <Link
                 href={buyNowCheckoutHref}
@@ -562,38 +598,66 @@ export function ProductCard({
         {showActionButtons && (
           <div className="mt-auto pt-2.5 space-y-1.5">
             <div className="grid grid-cols-2 gap-1.5">
-              <button
-                type="button"
-                tabIndex={btnTabIndex}
-                disabled={!product.in_stock}
-                onClick={handleAddToCart}
-                className={`min-h-[44px] w-full inline-flex items-center justify-center gap-1 rounded-xl font-bold transition-all cursor-pointer whitespace-nowrap px-1.5 text-[11px] sm:text-xs ${
-                  !product.in_stock
-                    ? 'bg-rg-tile text-rg-muted cursor-not-allowed'
-                    : justAdded
-                      ? 'bg-emerald-600 text-white'
-                      : 'bg-rg-primary hover:bg-rg-primary-hover text-white'
-                }`}
-              >
-                {justAdded ? (
-                  <>
-                    <Check className="w-3.5 h-3.5 shrink-0" />
-                    <span>Added</span>
-                  </>
-                ) : (
-                  <>
-                    <ShoppingCart className="w-3.5 h-3.5 shrink-0" />
-                    {compactActions ? (
-                      <>
-                        <span className="sm:hidden">Add</span>
-                        <span className="hidden sm:inline">Add to Cart</span>
-                      </>
-                    ) : (
-                      <span>{product.in_stock ? 'Add to Cart' : 'Out'}</span>
-                    )}
-                  </>
-                )}
-              </button>
+              {cartQty > 0 && product.in_stock ? (
+                <div className="min-h-[44px] w-full flex items-center justify-between rounded-xl border-2 border-rg-primary bg-rg-tile px-1">
+                  <button
+                    type="button"
+                    tabIndex={btnTabIndex}
+                    onClick={() => updateQuantity(product.id, cartQty - 1)}
+                    aria-label={`Decrease quantity for ${product.name}`}
+                    className="min-w-[30px] min-h-[36px] inline-flex items-center justify-center text-rg-rosewood hover:text-rg-accent rounded-lg"
+                  >
+                    <Minus className="w-3.5 h-3.5 stroke-[2.5]" />
+                  </button>
+                  <span className="text-xs sm:text-sm font-extrabold text-rg-rosewood tabular-nums">
+                    {cartQty}
+                  </span>
+                  <button
+                    type="button"
+                    tabIndex={btnTabIndex}
+                    onClick={() =>
+                      updateQuantity(product.id, Math.min(maxStockQty, cartQty + 1))
+                    }
+                    aria-label={`Add one more ${product.name}`}
+                    className="min-w-[30px] min-h-[36px] inline-flex items-center justify-center text-rg-rosewood hover:text-rg-accent rounded-lg"
+                  >
+                    <Plus className="w-3.5 h-3.5 stroke-[2.5]" />
+                  </button>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  tabIndex={btnTabIndex}
+                  disabled={!product.in_stock}
+                  onClick={handleAddToCart}
+                  className={`min-h-[44px] w-full inline-flex items-center justify-center gap-1 rounded-xl font-bold transition-all cursor-pointer whitespace-nowrap px-1.5 text-[11px] sm:text-xs ${
+                    !product.in_stock
+                      ? 'bg-rg-tile text-rg-muted cursor-not-allowed'
+                      : justAdded
+                        ? 'bg-emerald-600 text-white'
+                        : 'bg-rg-primary hover:bg-rg-primary-hover text-white'
+                  }`}
+                >
+                  {justAdded ? (
+                    <>
+                      <Check className="w-3.5 h-3.5 shrink-0" />
+                      <span>Added</span>
+                    </>
+                  ) : (
+                    <>
+                      <Plus className="w-3.5 h-3.5 shrink-0 stroke-[2.5]" />
+                      {compactActions ? (
+                        <>
+                          <span className="sm:hidden">Add</span>
+                          <span className="hidden sm:inline">Add to Cart</span>
+                        </>
+                      ) : (
+                        <span>{product.in_stock ? 'Add' : 'Out'}</span>
+                      )}
+                    </>
+                  )}
+                </button>
+              )}
 
               {product.in_stock ? (
                 <Link

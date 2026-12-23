@@ -7,6 +7,7 @@ import { StoreHeader } from '@/components/StoreHeader';
 import { TrustFooter } from '@/components/TrustFooter';
 import { useStoreCustomer } from '@/context/StoreCustomerContext';
 import { formatINR } from '@/lib/format';
+import { loadMyOrderReceipts } from '@/lib/orders/my-orders-storage';
 import { createClient } from '@/lib/supabase/client';
 import type { OrderRecord } from '@/types/store';
 
@@ -22,25 +23,34 @@ export default function CustomerAccountPage() {
 
   useEffect(() => {
     let active = true;
-    try {
-      const supabase = createClient();
-      supabase.auth.getUser().then(async ({ data }) => {
+    (async () => {
+      try {
+        const supabase = createClient();
+        const { data } = await supabase.auth.getUser();
         if (!active) return;
         if (data.user) {
           setUserEmail(data.user.email ?? 'Signed-in Customer');
-          const { data: orderRows } = await supabase
-            .from('orders')
-            .select('*')
-            .order('created_at', { ascending: false });
-          if (active && orderRows) {
-            setOrders(orderRows as OrderRecord[]);
+        }
+        const receipts = loadMyOrderReceipts();
+        if (data.user || receipts.length > 0) {
+          const res = await fetch('/api/orders/my-orders', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ receipts }),
+          });
+          if (res.ok && active) {
+            const ordJson = await res.json();
+            if (Array.isArray(ordJson.orders)) {
+              setOrders(ordJson.orders as OrderRecord[]);
+            }
           }
         }
-        setLoading(false);
-      });
-    } catch {
-      setLoading(false);
-    }
+      } catch {
+        // Ignore network/storage errors safely
+      } finally {
+        if (active) setLoading(false);
+      }
+    })();
     return () => {
       active = false;
     };
@@ -168,13 +178,20 @@ export default function CustomerAccountPage() {
             <p className="text-xs text-rg-muted-on-white">
               Your guest wishlist is saved safely on this browser so you never lose your favourite gadgets.
             </p>
-            <div className="pt-2">
+            <div className="pt-2 flex flex-wrap gap-2">
+              <Link
+                href="/my-orders"
+                className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-rg-primary hover:bg-rg-primary-hover text-white text-xs font-bold"
+              >
+                <Package className="w-4 h-4" />
+                <span>View My Orders ({orders.length})</span>
+              </Link>
               <Link
                 href="/track-order"
                 className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-rg-tile text-rg-accent text-xs font-bold border border-rg-border hover:border-rg-accent"
               >
                 <Package className="w-4 h-4" />
-                <span>Track an Order by ID &amp; Phone</span>
+                <span>Track an Order</span>
               </Link>
             </div>
           </div>

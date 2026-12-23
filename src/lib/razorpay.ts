@@ -15,11 +15,17 @@ export function getRazorpayConfig() {
     '';
   const keySecret = process.env.RAZORPAY_KEY_SECRET?.trim() || '';
   const webhookSecret = process.env.RAZORPAY_WEBHOOK_SECRET?.trim() || '';
+  const mode: 'live' | 'test' | 'unconfigured' = !keyId || !keySecret
+    ? 'unconfigured'
+    : keyId.startsWith('rzp_live_')
+      ? 'live'
+      : 'test';
 
   return {
     keyId,
     keySecret,
     webhookSecret,
+    mode,
     isConfigured:
       Boolean(keyId) &&
       Boolean(keySecret) &&
@@ -56,6 +62,7 @@ export async function createRazorpayOrder(params: {
       amount: amountPaise,
       currency: 'INR',
       receipt: params.receipt,
+      payment_capture: 1,
       notes: params.notes ?? {},
     }),
   });

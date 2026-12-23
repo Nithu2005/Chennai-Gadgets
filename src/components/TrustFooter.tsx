@@ -128,6 +128,7 @@ export function TrustFooter({ settings }: TrustFooterProps) {
           <ul className="space-y-2 text-xs text-rg-footer-link">
             <li><Link href="/about" className="hover:text-white">About Us</Link></li>
             <li><Link href="/contact" className="hover:text-white">Contact Us</Link></li>
+            <li><Link href="/my-orders" className="hover:text-white">My Orders</Link></li>
             <li><Link href="/track-order" className="hover:text-white">Track Order</Link></li>
             <li><Link href="/shipping-policy" className="hover:text-white">Shipping Policy</Link></li>
             <li><Link href="/refund-and-return-policy" className="hover:text-white">Refund &amp; Return Policy</Link></li>

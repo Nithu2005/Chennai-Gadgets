@@ -1,3 +1,4 @@
+import nodemailer from 'nodemailer';
 import { formatINR } from '@/lib/format';
 import {
   DEFAULT_STORE_SETTINGS,
@@ -40,6 +41,15 @@ export function buildResendFromAddress(): string {
   );
 }
 
+export function isEmailDeliveryConfigured(): boolean {
+  const smtpUser = process.env.SMTP_USER?.trim() || '';
+  const smtpPass = process.env.SMTP_PASS?.trim() || '';
+  if (smtpUser && smtpPass) return true;
+
+  const apiKey = process.env.RESEND_API_KEY?.trim() || '';
+  return Boolean(apiKey) && !apiKey.includes('your_resend_api_key');
+}
+
 export async function sendEmailViaResend(payload: {
   to: string[];
   subject: string;
@@ -47,7 +57,6 @@ export async function sendEmailViaResend(payload: {
   text: string;
   replyTo?: string;
 }): Promise<{ sent: true; id?: string } | { sent: false; reason: string }> {
-  const apiKey = process.env.RESEND_API_KEY?.trim();
   const recipients = Array.from(
     new Set(
       payload.to
@@ -60,11 +69,39 @@ export async function sendEmailViaResend(payload: {
     return { sent: false, reason: 'no_valid_recipients' };
   }
 
+  const smtpUser = process.env.SMTP_USER?.trim() || '';
+  const smtpPass = process.env.SMTP_PASS?.trim() || '';
+  if (smtpUser && smtpPass) {
+    const port = Number(process.env.SMTP_PORT || 465);
+    const transporter = nodemailer.createTransport({
+      host: process.env.SMTP_HOST?.trim() || 'smtp.gmail.com',
+      port,
+      secure: port === 465,
+      auth: {
+        user: smtpUser,
+        pass: smtpPass,
+      },
+    });
+    const info = await transporter.sendMail({
+      from: process.env.SMTP_FROM_EMAIL?.trim() || `${SITE_CONFIG.name} <${smtpUser}>`,
+      to: recipients.join(', '),
+      replyTo: payload.replyTo || SITE_CONFIG.email,
+      subject: payload.subject,
+      html: payload.html,
+      text: payload.text,
+    });
+    return { sent: true, id: info.messageId };
+  }
+
+  const apiKey = process.env.RESEND_API_KEY?.trim();
   if (!apiKey || apiKey.includes('your_resend_api_key')) {
     console.info(
-      `[Email skipped: RESEND_API_KEY not configured] To: ${recipients.join(', ')} | Subject: ${payload.subject}`
+      `[Email skipped: SMTP_USER/SMTP_PASS or RESEND_API_KEY not configured] To: ${recipients.join(', ')} | Subject: ${payload.subject}`
     );
-    return { sent: false, reason: 'RESEND_API_KEY not configured' };
+    return {
+      sent: false,
+      reason: 'SMTP_USER/SMTP_PASS or RESEND_API_KEY not configured',
+    };
   }
 
   const res = await fetch('https://api.resend.com/emails', {

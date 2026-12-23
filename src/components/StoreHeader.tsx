@@ -340,6 +340,9 @@ export function StoreHeader({
               <Link href="/shop" className="text-rg-accent hover:underline">
                 All Products
               </Link>
+              <Link href="/my-orders" className="hover:text-rg-accent">
+                My Orders
+              </Link>
               <Link href="/track-order" className="hover:text-rg-accent">
                 Track Order
               </Link>
@@ -473,6 +476,13 @@ export function StoreHeader({
                   <span className="px-2 py-0.5 rounded-full text-xs bg-rg-primary text-white">
                     {totalItems}
                   </span>
+                </Link>
+                <Link
+                  href="/my-orders"
+                  onClick={() => setMenuOpen(false)}
+                  className="block px-3.5 py-2.5 rounded-xl text-sm font-bold text-rg-accent hover:bg-rg-tile"
+                >
+                  My Orders
                 </Link>
                 <Link
                   href="/account"

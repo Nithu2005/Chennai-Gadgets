@@ -1,13 +1,15 @@
 import Image from 'next/image';
 import Link from 'next/link';
 import { cookies } from 'next/headers';
-import { CheckCircle2, MapPin, PackageCheck, Search, Truck } from 'lucide-react';
+import { CheckCircle2, MapPin, Package, PackageCheck, Search, Truck } from 'lucide-react';
 import { EarnedCouponCard } from '@/components/EarnedCouponCard';
 import { StoreHeader } from '@/components/StoreHeader';
+import { WhatsAppIcon } from '@/components/StoreLogo';
 import { TrustFooter } from '@/components/TrustFooter';
 import { getAuthenticatedOwner } from '@/lib/auth/owner';
 import { fetchOrderCouponSummary } from '@/lib/coupons/post-purchase';
 import { formatINR } from '@/lib/format';
+import { buildCustomerWhatsAppInvoiceHref } from '@/lib/orders/invoice-and-label';
 import {
   isOnlinePaymentMethod,
   normalizeOrderStatus,
@@ -306,10 +308,28 @@ export async function OrderConfirmationView({
             </>
           )}
 
-          <div className="flex flex-col sm:flex-row items-center justify-center gap-3 pt-2">
+          <div className="flex flex-col sm:flex-row flex-wrap items-center justify-center gap-3 pt-2">
+            <Link
+              href="/my-orders"
+              className="w-full sm:w-auto min-h-[44px] inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl bg-rg-primary hover:bg-rg-primary-hover text-white text-sm font-bold"
+            >
+              <Package className="w-4 h-4" />
+              <span>View My Orders</span>
+            </Link>
+            {order && (
+              <a
+                href={buildCustomerWhatsAppInvoiceHref(order)}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="w-full sm:w-auto min-h-[44px] inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl bg-rg-wa hover:bg-rg-wa-hover text-white text-sm font-bold"
+              >
+                <WhatsAppIcon className="w-4 h-4" />
+                <span>Invoice on WhatsApp</span>
+              </a>
+            )}
             <Link
               href={`/track-order?order=${encodeURIComponent(orderNumber)}`}
-              className="w-full sm:w-auto min-h-[44px] inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl bg-rg-primary hover:bg-rg-primary-hover text-white text-sm font-bold"
+              className="w-full sm:w-auto min-h-[44px] inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl border border-rg-border bg-rg-tile hover:bg-rg-border text-rg-rosewood text-sm font-bold"
             >
               <Search className="w-4 h-4" />
               <span>Track Order</span>

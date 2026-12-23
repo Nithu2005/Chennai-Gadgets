@@ -27,10 +27,15 @@ import { WhatsAppIcon } from '@/components/StoreLogo';
 import { COURIER_OPTIONS, getCourierTrackingUrl } from '@/lib/couriers';
 import { formatINR } from '@/lib/format';
 import {
+  buildCustomerWhatsAppInvoiceHref,
+  formatSellerShippingLabelText,
+} from '@/lib/orders/invoice-and-label';
+import {
   isOnlinePaymentMethod,
   normalizeOrderStatus,
   ORDER_STATUS_LABELS,
 } from '@/lib/pricing';
+import { SITE_CONFIG } from '@/lib/siteConfig';
 import type {
   Coupon,
   MessageLogRecord,
@@ -100,7 +105,9 @@ export function AdminOrderDetailClient({
   const [notesDraft, setNotesDraft] = useState(initialOrder.owner_notes || '');
   const [saving, setSaving] = useState(false);
   const [copiedAddr, setCopiedAddr] = useState(false);
+  const [copiedLabel, setCopiedLabel] = useState(false);
   const [copiedTracking, setCopiedTracking] = useState(false);
+  const [printMode, setPrintMode] = useState<'all' | 'label'>('all');
   const [savedToast, setSavedToast] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<{
     type: 'ok' | 'err';
@@ -210,6 +217,7 @@ export function AdminOrderDetailClient({
   const isOnline = isOnlinePaymentMethod(order.payment_method);
   const cleanPhone = order.customer_phone.replace(/\D/g, '').slice(-10);
   const fullAddress = `${order.customer_name}, ${order.shipping_address}, ${order.city}, ${order.state} - ${order.pincode}. Mobile: ${cleanPhone}`;
+  const shippingLabelText = useMemo(() => formatSellerShippingLabelText(order), [order]);
   const waCustomerHref = `https://api.whatsapp.com/send?phone=91${cleanPhone}&text=${encodeURIComponent(
     `Hi ${order.customer_name}, update regarding your Chennai Gadgets order ${order.order_number} (Status: ${ORDER_STATUS_LABELS[normStatus]}${
       order.tracking_number
@@ -217,6 +225,10 @@ export function AdminOrderDetailClient({
         : ''
     }).`
   )}`;
+  const waInvoiceHref = useMemo(
+    () => buildCustomerWhatsAppInvoiceHref(order),
+    [order]
+  );
 
   const savedTrackUrl = getCourierTrackingUrl(
     order.courier_name,
@@ -231,6 +243,21 @@ export function AdminOrderDetailClient({
     } catch {
       // Clipboard blocked
     }
+  };
+
+  const handleCopyShippingLabel = async () => {
+    try {
+      await navigator.clipboard.writeText(shippingLabelText);
+      setCopiedLabel(true);
+      window.setTimeout(() => setCopiedLabel(false), 1800);
+    } catch {
+      // Clipboard blocked
+    }
+  };
+
+  const triggerPrint = (mode: 'all' | 'label') => {
+    setPrintMode(mode);
+    window.setTimeout(() => window.print(), 60);
   };
 
   const handleCopyTracking = async () => {
@@ -301,14 +328,24 @@ export function AdminOrderDetailClient({
             </div>
           </div>
 
-          <button
-            type="button"
-            onClick={() => window.print()}
-            className="min-h-[44px] inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-rg-border bg-white hover:bg-rg-tile text-xs font-bold text-rg-rosewood focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rg-accent focus-visible:ring-offset-2"
-          >
-            <Printer className="w-4 h-4" />
-            <span>Print Packing Slip</span>
-          </button>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => triggerPrint('label')}
+              className="min-h-[44px] inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-rg-primary hover:bg-rg-primary-hover text-xs font-bold text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rg-accent focus-visible:ring-offset-2"
+            >
+              <Printer className="w-4 h-4" />
+              <span>Print Shipping Label</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => triggerPrint('all')}
+              className="min-h-[44px] inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-rg-border bg-white hover:bg-rg-tile text-xs font-bold text-rg-rosewood focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rg-accent focus-visible:ring-offset-2"
+            >
+              <Printer className="w-4 h-4" />
+              <span>Print Packing Slip</span>
+            </button>
+          </div>
         </div>
       </header>
 
@@ -327,7 +364,11 @@ export function AdminOrderDetailClient({
         )}
 
         {/* Badges Summary */}
-        <section className="rounded-2xl bg-white border border-rg-border p-4 sm:p-5 flex flex-wrap items-center justify-between gap-3">
+        <section
+          className={`rounded-2xl bg-white border border-rg-border p-4 sm:p-5 flex flex-wrap items-center justify-between gap-3 ${
+            printMode === 'label' ? 'print:hidden' : ''
+          }`}
+        >
           <div className="flex flex-wrap items-center gap-2">
             <span
               className={`px-3 py-1 rounded-full text-xs font-extrabold uppercase ${
@@ -407,19 +448,118 @@ export function AdminOrderDetailClient({
                   <span>Call {cleanPhone}</span>
                 </a>
                 <a
+                  href={waInvoiceHref}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="min-h-[44px] inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-rg-wa hover:bg-rg-wa-hover text-white text-xs font-bold shadow-xs"
+                >
+                  <WhatsAppIcon className="w-4 h-4" />
+                  <span>Send Invoice on WhatsApp</span>
+                </a>
+                <a
                   href={waCustomerHref}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="min-h-[44px] inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-rg-wa hover:bg-rg-wa-hover text-white text-xs font-bold"
+                  className="min-h-[44px] inline-flex items-center gap-1.5 px-4 py-2 rounded-xl border border-emerald-600 text-emerald-700 bg-emerald-50 hover:bg-emerald-100 text-xs font-bold"
                 >
                   <WhatsAppIcon className="w-4 h-4" />
-                  <span>WhatsApp Customer</span>
+                  <span>Quick Status Update</span>
                 </a>
+              </div>
+
+              {/* Courier-Ready Shipping Label Card */}
+              <div className="mt-3 rounded-xl border-2 border-dashed border-rg-rosewood/40 bg-rg-blush/40 p-4 space-y-2.5 print:border-solid print:border-black print:bg-white print:p-6">
+                <div className="flex flex-wrap items-center justify-between gap-2 print:hidden">
+                  <p className="text-xs font-extrabold uppercase tracking-wide text-rg-rosewood inline-flex items-center gap-1.5">
+                    <Truck className="w-3.5 h-3.5 text-rg-accent" />
+                    <span>Ready-to-Ship Address Label</span>
+                  </p>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={handleCopyShippingLabel}
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-white border border-rg-border hover:bg-rg-tile text-xs font-bold text-rg-rosewood"
+                    >
+                      {copiedLabel ? (
+                        <>
+                          <Check className="w-3.5 h-3.5 text-emerald-700" />
+                          <span>Label Copied!</span>
+                        </>
+                      ) : (
+                        <>
+                          <Copy className="w-3.5 h-3.5" />
+                          <span>Copy Shipping Label</span>
+                        </>
+                      )}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => triggerPrint('label')}
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-rg-primary hover:bg-rg-primary-hover text-white text-xs font-bold"
+                    >
+                      <Printer className="w-3.5 h-3.5" />
+                      <span>Print Label</span>
+                    </button>
+                  </div>
+                </div>
+
+                <div className="rounded-lg bg-white border border-rg-border p-3.5 text-xs sm:text-sm space-y-2 print:border-2 print:border-black">
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-rg-border pb-2 print:border-black">
+                    <span className="font-mono font-extrabold text-rg-rosewood">
+                      ORDER: {order.order_number}
+                    </span>
+                    <span
+                      className={`px-2 py-0.5 rounded font-extrabold text-[11px] uppercase ${
+                        isOnline
+                          ? 'bg-emerald-100 text-emerald-800 print:border print:border-black'
+                          : 'bg-amber-100 text-amber-900 print:border print:border-black'
+                      }`}
+                    >
+                      {isOnline
+                        ? 'PREPAID (DO NOT COLLECT CASH)'
+                        : `COD — COLLECT ${formatINR(order.total_amount)}`}
+                    </span>
+                  </div>
+
+                  <div>
+                    <p className="text-[10px] font-extrabold uppercase tracking-wider text-rg-muted-on-white">
+                      Deliver To:
+                    </p>
+                    <p className="text-sm sm:text-base font-extrabold text-rg-rosewood uppercase">
+                      {order.customer_name}
+                    </p>
+                    <p className="text-xs sm:text-sm text-rg-rosewood">
+                      {order.shipping_address}
+                    </p>
+                    <p className="text-sm font-extrabold text-rg-rosewood">
+                      {order.city}, {order.state} —{' '}
+                      <span className="font-mono underline">{order.pincode}</span>
+                    </p>
+                    <p className="text-xs sm:text-sm font-bold text-rg-rosewood mt-0.5">
+                      Mobile: <span className="font-mono">{cleanPhone}</span>
+                    </p>
+                  </div>
+
+                  <div className="border-t border-rg-border pt-2 text-[11px] text-rg-muted-on-white print:border-black">
+                    <p className="font-semibold text-rg-rosewood">
+                      Items ({order.items.reduce((s, i) => s + (i.quantity || 1), 0)}):{' '}
+                      {order.items.map((i) => `${i.name} ×${i.quantity}`).join(', ')}
+                    </p>
+                    <p className="mt-1">
+                      <strong>From:</strong> {SITE_CONFIG.name}, {SITE_CONFIG.address} · Ph:{' '}
+                      {SITE_CONFIG.phoneDisplay}
+                    </p>
+                  </div>
+                </div>
               </div>
             </section>
 
             {/* Items */}
-            <section className="rounded-2xl bg-white border border-rg-border p-4 sm:p-5 space-y-3">
+            <section
+              className={`rounded-2xl bg-white border border-rg-border p-4 sm:p-5 space-y-3 ${
+                printMode === 'label' ? 'print:hidden' : ''
+              }`}
+            >
               <h2 className="font-heading text-base font-bold text-rg-rosewood">
                 Items ({order.items.length})
               </h2>

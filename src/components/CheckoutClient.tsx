@@ -27,6 +27,7 @@ import { StoreHeader } from '@/components/StoreHeader';
 import { TrustFooter } from '@/components/TrustFooter';
 import { useCart } from '@/context/CartContext';
 import { formatINR } from '@/lib/format';
+import { saveMyOrderReceipt } from '@/lib/orders/my-orders-storage';
 import { calculateDualPricing, calculateOrderTotals } from '@/lib/pricing';
 import { createClient } from '@/lib/supabase/client';
 import type { CartItem, Product } from '@/types/product';
@@ -424,6 +425,13 @@ export function CheckoutClient({
               return;
             }
             saveDeviceProfile();
+            if (verifyData.orderNumber && verifyData.receiptToken) {
+              saveMyOrderReceipt({
+                orderNumber: verifyData.orderNumber,
+                receiptToken: verifyData.receiptToken,
+                phone,
+              });
+            }
             if (!isBuyNowMode) clearCart();
             router.push(`/order/${encodeURIComponent(verifyData.orderNumber)}`);
           } catch {
@@ -492,6 +500,13 @@ export function CheckoutClient({
       }
 
       saveDeviceProfile();
+      if (data.orderNumber && data.receiptToken) {
+        saveMyOrderReceipt({
+          orderNumber: data.orderNumber,
+          receiptToken: data.receiptToken,
+          phone,
+        });
+      }
       if (!isBuyNowMode) clearCart();
       router.push(`/order/${encodeURIComponent(data.orderNumber)}`);
     } catch {

@@ -379,43 +379,65 @@ export async function notifyOwnerForOrderOnce(
 
       // Customer confirmation email (independent of owner email toggle; includes earned coupon if qualifying)
       if (order.customer_email) {
-        const { fetchOrderCouponSummary } = await import('@/lib/coupons/post-purchase');
-        const couponInfo = await fetchOrderCouponSummary(service, order.id);
-        const earned = couponInfo.earnedCoupon;
-        await sendCustomerOrderConfirmationEmail({
-          orderNumber: order.order_number,
-          createdAt: order.created_at,
-          customerName: order.customer_name,
-          customerEmail: order.customer_email,
-          shippingAddress: order.shipping_address,
-          city: order.city,
-          state: order.state,
-          pincode: order.pincode,
-          items,
-          subtotal: order.subtotal,
-          discountAmount:
-            order.discount_amount ||
-            order.prepaid_discount ||
-            order.coupon_discount ||
-            0,
-          deliveryCharge: order.delivery_charge ?? order.shipping_charge ?? 0,
-          configuredShippingCharge,
-          freeShippingLimit,
-          totalAmount: order.total_amount,
-          paymentMethod: order.payment_method,
-          paymentStatus: order.payment_status,
-          estimatedDeliveryDate: order.estimated_delivery_date || undefined,
-          earnedCoupon: earned
-            ? {
-                code: earned.code,
-                discountType: earned.discount_type,
-                discountValue: earned.discount_value,
-                minOrder: earned.min_order,
-                expiresAt: earned.expires_at,
-                status: earned.status,
-              }
-            : null,
-        });
+        try {
+          const { fetchOrderCouponSummary } = await import('@/lib/coupons/post-purchase');
+          const couponInfo = await fetchOrderCouponSummary(service, order.id);
+          const earned = couponInfo.earnedCoupon;
+          const custEmailRes = await withRetry(
+            () =>
+              sendCustomerOrderConfirmationEmail({
+                orderNumber: order.order_number,
+                createdAt: order.created_at,
+                customerName: order.customer_name,
+                customerEmail: order.customer_email,
+                shippingAddress: order.shipping_address,
+                city: order.city,
+                state: order.state,
+                pincode: order.pincode,
+                items,
+                subtotal: order.subtotal,
+                discountAmount:
+                  order.discount_amount ||
+                  order.prepaid_discount ||
+                  order.coupon_discount ||
+                  0,
+                deliveryCharge: order.delivery_charge ?? order.shipping_charge ?? 0,
+                configuredShippingCharge,
+                freeShippingLimit,
+                totalAmount: order.total_amount,
+                paymentMethod: order.payment_method,
+                paymentStatus: order.payment_status,
+                estimatedDeliveryDate: order.estimated_delivery_date || undefined,
+                earnedCoupon: earned
+                  ? {
+                      code: earned.code,
+                      discountType: earned.discount_type,
+                      discountValue: earned.discount_value,
+                      minOrder: earned.min_order,
+                      expiresAt: earned.expires_at,
+                      status: earned.status,
+                    }
+                  : null,
+              }),
+            3,
+            300
+          );
+          await recordOrderEvent(
+            service,
+            order.id,
+            custEmailRes.sent ? 'customer_email_sent' : 'customer_email_skipped',
+            custEmailRes.sent
+              ? `Customer confirmation email sent to ${order.customer_email}`
+              : `Customer email skipped: ${custEmailRes.reason}`
+          );
+        } catch (err) {
+          await recordOrderEvent(
+            service,
+            order.id,
+            'customer_email_failed',
+            `Customer email failed: ${err instanceof Error ? err.message : 'unknown'}`
+          );
+        }
       }
     })(),
 
