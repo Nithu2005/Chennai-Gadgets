@@ -1,5 +1,9 @@
 import crypto from 'crypto';
-import { fetchPostalPincodeInfo, formatEstimatedDeliveryDate } from '@/lib/pincodes';
+import {
+  STANDARD_DELIVERY_DAYS,
+  fetchPostalPincodeInfo,
+  formatEstimatedDeliveryDate,
+} from '@/lib/pincodes';
 import {
   calculateDualPricing,
   calculateOrderTotals,
@@ -293,7 +297,7 @@ export async function checkPincodeDeliveryAndCod(
         .maybeSingle();
 
       if (!error && data) {
-        const deliveryDays = Number(data.delivery_days) || 3;
+        const deliveryDays = STANDARD_DELIVERY_DAYS;
         return {
           serviceable: Boolean(data.is_active),
           codAvailable: Boolean(data.is_active && data.cod_available),
@@ -309,23 +313,20 @@ export async function checkPincodeDeliveryAndCod(
   // Fallback check via Postal API or standard Indian pincode pattern [1-8]xxxxx
   const postal = await fetchPostalPincodeInfo(pincode);
   if (postal) {
-    const isChennai = postal.city.toLowerCase().includes('chennai');
-    const days = isChennai ? 2 : postal.state === 'Tamil Nadu' ? 3 : 5;
     return {
       serviceable: true,
       codAvailable: true,
-      deliveryDays: days,
-      estimatedDeliveryDate: formatEstimatedDeliveryDate(days),
+      deliveryDays: STANDARD_DELIVERY_DAYS,
+      estimatedDeliveryDate: formatEstimatedDeliveryDate(STANDARD_DELIVERY_DAYS),
     };
   }
 
   const validIndianPin = /^[1-8][0-9]{5}$/.test(pincode);
-  const days = pincode.startsWith('600') ? 2 : pincode.startsWith('6') ? 3 : 5;
   return {
     serviceable: validIndianPin,
     codAvailable: validIndianPin,
-    deliveryDays: days,
-    estimatedDeliveryDate: formatEstimatedDeliveryDate(days),
+    deliveryDays: STANDARD_DELIVERY_DAYS,
+    estimatedDeliveryDate: formatEstimatedDeliveryDate(STANDARD_DELIVERY_DAYS),
   };
 }
 

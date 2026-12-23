@@ -8,10 +8,30 @@ export interface PincodeLookupResult {
   estimatedDeliveryDate: string;
 }
 
-export function formatEstimatedDeliveryDate(days: number): string {
-  const date = new Date();
-  date.setDate(date.getDate() + Math.max(1, days));
-  return date.toLocaleDateString('en-IN', {
+export const STANDARD_DELIVERY_DAYS = 3;
+
+export function formatEstimatedDeliveryDate(
+  days: number = STANDARD_DELIVERY_DAYS,
+  baseDate: Date = new Date()
+): string {
+  const safeDays = Math.max(
+    1,
+    Math.round(Number.isFinite(days) ? days : STANDARD_DELIVERY_DAYS)
+  );
+  // Compute the current calendar date in IST (Asia/Kolkata) so UTC server time
+  // never shifts the expected delivery date around midnight.
+  const istDateStr = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Kolkata',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(baseDate);
+  const [year, month, day] = istDateStr.split('-').map(Number);
+  const targetUtc = new Date(
+    Date.UTC(year || 2026, (month || 1) - 1, (day || 1) + safeDays, 12, 0, 0)
+  );
+  return targetUtc.toLocaleDateString('en-IN', {
+    timeZone: 'Asia/Kolkata',
     weekday: 'short',
     day: 'numeric',
     month: 'short',

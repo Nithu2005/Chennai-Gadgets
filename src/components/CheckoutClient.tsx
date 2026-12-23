@@ -16,6 +16,7 @@ import {
   RefreshCw,
   ShoppingBag,
   Tag,
+  Trash2,
   Truck,
 } from 'lucide-react';
 import {
@@ -70,10 +71,32 @@ export function CheckoutClient({
   initialBuyNowQty = 1,
 }: CheckoutClientProps) {
   const router = useRouter();
-  const { items: cartItems, isHydrated, updateQuantity, clearCart } = useCart();
+  const {
+    items: cartItems,
+    isHydrated,
+    addItem,
+    updateQuantity,
+    removeItem,
+    clearCart,
+  } = useCart();
   const [settings, setSettings] = useState<StoreSettings>(initialSettings);
 
   const [buyNowQty, setBuyNowQty] = useState<number>(initialBuyNowQty);
+
+  const otherCartItems = useMemo(() => {
+    if (!isBuyNowMode || !buyNowProduct) return [];
+    return cartItems.filter((item) => item.product.id !== buyNowProduct.id);
+  }, [isBuyNowMode, buyNowProduct, cartItems]);
+
+  const mergeBuyNowIntoCart = () => {
+    if (!buyNowProduct) return;
+    const existing = cartItems.find((item) => item.product.id === buyNowProduct.id);
+    if (existing) {
+      updateQuantity(buyNowProduct.id, Math.max(existing.quantity, buyNowQty));
+    } else {
+      addItem(buyNowProduct, buyNowQty);
+    }
+  };
 
   const activeItems: CartItem[] = useMemo(() => {
     if (isBuyNowMode) {
@@ -538,10 +561,18 @@ export function CheckoutClient({
           <h1 className="font-heading text-2xl sm:text-3xl font-bold text-rg-rosewood">
             {isBuyNowMode ? 'Express Checkout (Buy Now)' : 'Secure Checkout'}
           </h1>
-          {isBuyNowMode && (
-            <span className="px-3 py-1 rounded-full bg-rg-tile border border-rg-border text-xs font-bold text-rg-accent">
-              Direct single-product checkout
-            </span>
+          {isBuyNowMode && buyNowProduct && (
+            <button
+              type="button"
+              onClick={() => {
+                mergeBuyNowIntoCart();
+                router.push('/shop');
+              }}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-rg-tile hover:bg-white border border-rg-border text-xs font-bold text-rg-accent transition-colors"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              <span>Add More Products to Order</span>
+            </button>
           )}
         </div>
 
@@ -917,9 +948,57 @@ export function CheckoutClient({
 
             {/* Right: Sticky Order Summary + Quantity Controls */}
             <aside className="lg:col-span-5 rounded-2xl border border-rg-border bg-white p-5 sm:p-6 space-y-4 lg:sticky lg:top-28 shadow-xs">
-              <h2 className="font-heading text-lg font-bold text-rg-rosewood">
-                Order Summary
-              </h2>
+              <div className="flex items-center justify-between gap-2">
+                <h2 className="font-heading text-lg font-bold text-rg-rosewood">
+                  Order Summary ({activeItems.reduce((sum, i) => sum + i.quantity, 0)})
+                </h2>
+                {isBuyNowMode ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      mergeBuyNowIntoCart();
+                      router.push('/shop');
+                    }}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-rg-tile hover:bg-rg-blush border border-rg-border text-xs font-bold text-rg-accent transition-colors"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    <span>Add More</span>
+                  </button>
+                ) : (
+                  <Link
+                    href="/shop"
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-rg-tile hover:bg-rg-blush border border-rg-border text-xs font-bold text-rg-accent transition-colors"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    <span>Add More</span>
+                  </Link>
+                )}
+              </div>
+
+              {isBuyNowMode && otherCartItems.length > 0 && (
+                <div className="rounded-xl border border-rg-accent/30 bg-rg-tile/70 p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                  <p className="text-xs text-rg-rosewood leading-snug">
+                    You have{' '}
+                    <span className="font-bold">
+                      {otherCartItems.reduce((s, i) => s + i.quantity, 0)} more{' '}
+                      {otherCartItems.reduce((s, i) => s + i.quantity, 0) === 1
+                        ? 'item'
+                        : 'items'}
+                    </span>{' '}
+                    in your cart. Buy all together?
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      mergeBuyNowIntoCart();
+                      router.replace('/checkout');
+                    }}
+                    className="shrink-0 px-3 py-1.5 rounded-lg bg-rg-primary hover:bg-rg-primary-hover text-white text-xs font-bold whitespace-nowrap"
+                  >
+                    Combine &amp; Buy All
+                  </button>
+                </div>
+              )}
 
               <div className="space-y-3 max-h-64 overflow-y-auto pr-1">
                 {activeItems.map(({ product, quantity }) => {
@@ -991,14 +1070,26 @@ export function CheckoutClient({
                             </button>
                           </div>
 
-                          <div className="text-right">
-                            <span className="text-xs font-extrabold text-rg-rosewood block">
-                              {formatINR(activeUnitPrice * quantity)}
-                            </span>
-                            {paymentMethod === 'online' && dual.isEligible && (
-                              <span className="text-[10px] text-rg-muted line-through">
-                                {formatINR(dual.codPrice * quantity)}
+                          <div className="flex items-center gap-2">
+                            <div className="text-right">
+                              <span className="text-xs font-extrabold text-rg-rosewood block">
+                                {formatINR(activeUnitPrice * quantity)}
                               </span>
+                              {paymentMethod === 'online' && dual.isEligible && (
+                                <span className="text-[10px] text-rg-muted line-through">
+                                  {formatINR(dual.codPrice * quantity)}
+                                </span>
+                              )}
+                            </div>
+                            {!isBuyNowMode && (
+                              <button
+                                type="button"
+                                onClick={() => removeItem(product.id)}
+                                aria-label={`Remove ${product.name}`}
+                                className="p-1.5 rounded-lg text-rg-muted-on-white hover:text-red-600 hover:bg-red-50 transition-colors"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
                             )}
                           </div>
                         </div>

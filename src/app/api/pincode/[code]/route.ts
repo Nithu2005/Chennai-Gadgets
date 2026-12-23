@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import {
+  STANDARD_DELIVERY_DAYS,
   fetchPostalPincodeInfo,
   formatEstimatedDeliveryDate,
 } from '@/lib/pincodes';
@@ -28,7 +29,7 @@ export async function GET(
         .maybeSingle();
 
       if (data) {
-        const deliveryDays = Number(data.delivery_days) || 3;
+        const deliveryDays = STANDARD_DELIVERY_DAYS;
         return NextResponse.json({
           pincode,
           city: data.city || '',
@@ -51,14 +52,13 @@ export async function GET(
       city: '',
       state: '',
       serviceable: true,
-      deliveryDays: 5,
+      deliveryDays: STANDARD_DELIVERY_DAYS,
       codAvailable: true,
-      estimatedDeliveryDate: formatEstimatedDeliveryDate(5),
+      estimatedDeliveryDate: formatEstimatedDeliveryDate(STANDARD_DELIVERY_DAYS),
     });
   }
 
-  const isChennai = postal.city.toLowerCase().includes('chennai');
-  const deliveryDays = isChennai ? 2 : postal.state === 'Tamil Nadu' ? 3 : 5;
+  const deliveryDays = STANDARD_DELIVERY_DAYS;
 
   return NextResponse.json({
     pincode,

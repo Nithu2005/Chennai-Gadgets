@@ -226,18 +226,27 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
           <div className="flex items-center gap-2.5 min-w-0">
             <CheckCircle2 className="w-5 h-5 text-rg-wa shrink-0" />
             <div className="min-w-0">
-              <p className="text-xs font-bold">Added to cart</p>
+              <p className="text-xs font-bold">
+                Added to cart ({totalItems} {totalItems === 1 ? 'item' : 'items'})
+              </p>
               <p className="text-[11px] text-white/80 truncate">{toast.productName}</p>
             </div>
           </div>
 
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex items-center gap-1.5 shrink-0">
             <Link
               href="/cart"
               onClick={() => setToast(null)}
-              className="px-3 py-1.5 rounded-lg bg-rg-primary hover:bg-rg-primary-hover text-white text-xs font-bold whitespace-nowrap"
+              className="px-2.5 py-1.5 rounded-lg border border-white/25 bg-white/10 hover:bg-white/20 text-white text-xs font-bold whitespace-nowrap"
             >
               View Cart
+            </Link>
+            <Link
+              href="/checkout"
+              onClick={() => setToast(null)}
+              className="px-2.5 py-1.5 rounded-lg bg-rg-primary hover:bg-rg-primary-hover text-white text-xs font-bold whitespace-nowrap"
+            >
+              Checkout
             </Link>
             <button
               type="button"
