@@ -70,6 +70,7 @@ import {
   processSquareHeroBannerFile,
 } from '@/lib/image/compress';
 import { POLICY_PAGES, type PolicySlug } from '@/lib/policies';
+import { parseReviewPhotoUrls } from '@/lib/reviews/photos';
 import {
   PRODUCT_CATEGORIES,
   PRODUCT_TAGS,
@@ -1909,63 +1910,112 @@ export function AdminDashboardClient({
           </div>
         )}
 
-        {/* 5. REVIEWS */}
+        {/* 5. REVIEWS (with Product Name, Photos, Star Rating & Owner Delete) */}
         {activeTab === 'reviews' && (
           <div className="space-y-4">
-            <h1 className="font-heading text-xl font-bold text-rg-rosewood">
-              Customer Reviews ({reviews.length})
-            </h1>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h1 className="font-heading text-xl font-bold text-rg-rosewood">
+                  Customer Reviews ({reviews.length})
+                </h1>
+                <p className="text-xs text-rg-muted-on-white">
+                  Inspect customer star ratings and uploaded photos. You can hide or delete any review anytime.
+                </p>
+              </div>
+            </div>
             <div className="rounded-2xl bg-white border border-rg-border divide-y divide-rg-border/70">
               {reviews.length === 0 ? (
                 <p className="p-8 text-center text-sm text-rg-muted-on-white">
                   No reviews submitted yet.
                 </p>
               ) : (
-                reviews.map((r) => (
-                  <div
-                    key={r.id}
-                    className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
-                  >
-                    <div>
-                      <p className="text-sm font-bold text-rg-rosewood">
-                        {r.customer_name} · {r.rating}★
-                      </p>
-                      <p className="text-xs text-rg-muted-on-white mt-1">{r.comment}</p>
+                reviews.map((r) => {
+                  const reviewProduct = products.find((p) => p.id === r.product_id);
+                  const photos = parseReviewPhotoUrls(r.photo_url);
+                  return (
+                    <div
+                      key={r.id}
+                      className="p-4 flex flex-col sm:flex-row sm:items-start justify-between gap-3"
+                    >
+                      <div className="space-y-1.5 min-w-0 flex-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="text-sm font-bold text-rg-rosewood">
+                            {r.customer_name}
+                          </span>
+                          <span className="inline-flex items-center gap-0.5 px-2 py-0.5 rounded-full bg-amber-50 border border-amber-200 text-amber-700 text-xs font-extrabold">
+                            {r.rating}★
+                          </span>
+                          {reviewProduct && (
+                            <span className="text-xs font-semibold text-rg-accent truncate max-w-xs">
+                              {reviewProduct.name}
+                            </span>
+                          )}
+                        </div>
+                        <p className="text-xs sm:text-sm text-rg-muted-on-white">
+                          {r.comment}
+                        </p>
+                        {photos.length > 0 && (
+                          <div className="flex flex-wrap gap-2 pt-1">
+                            {photos.map((photoSrc, idx) => (
+                              <a
+                                key={`${r.id}-rp-${idx}`}
+                                href={photoSrc}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="relative w-14 h-14 rounded-lg overflow-hidden border border-rg-border bg-white block hover:ring-2 hover:ring-rg-accent"
+                              >
+                                <Image
+                                  src={photoSrc}
+                                  alt={`Review photo ${idx + 1}`}
+                                  fill
+                                  sizes="56px"
+                                  className="object-cover"
+                                />
+                              </a>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                      <div className="flex items-center gap-2 shrink-0">
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            const data = await callStoreOps('toggleReviewApproval', {
+                              id: r.id,
+                              is_approved: !r.is_approved,
+                            });
+                            setReviews((prev) =>
+                              prev.map((x) => (x.id === r.id ? data.review : x))
+                            );
+                          }}
+                          className={`inline-flex items-center gap-1 px-3 py-1.5 rounded-xl text-xs font-bold ${
+                            r.is_approved
+                              ? 'bg-emerald-50 text-emerald-700'
+                              : 'bg-amber-50 text-amber-700'
+                          }`}
+                        >
+                          <Check className="w-3.5 h-3.5" />
+                          <span>{r.is_approved ? 'Visible' : 'Approve'}</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            if (!window.confirm('Delete this customer review permanently?')) {
+                              return;
+                            }
+                            await callStoreOps('deleteReview', { id: r.id });
+                            setReviews((prev) => prev.filter((x) => x.id !== r.id));
+                            setBannerMsg({ type: 'ok', text: 'Customer review deleted.' });
+                          }}
+                          className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-red-50 hover:bg-red-100 text-red-700 text-xs font-bold"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                          <span>Delete</span>
+                        </button>
+                      </div>
                     </div>
-                    <div className="flex items-center gap-2">
-                      <button
-                        type="button"
-                        onClick={async () => {
-                          const data = await callStoreOps('toggleReviewApproval', {
-                            id: r.id,
-                            is_approved: !r.is_approved,
-                          });
-                          setReviews((prev) =>
-                            prev.map((x) => (x.id === r.id ? data.review : x))
-                          );
-                        }}
-                        className={`inline-flex items-center gap-1 px-3 py-1.5 rounded-xl text-xs font-bold ${
-                          r.is_approved
-                            ? 'bg-emerald-50 text-emerald-700'
-                            : 'bg-amber-50 text-amber-700'
-                        }`}
-                      >
-                        <Check className="w-3.5 h-3.5" />
-                        <span>{r.is_approved ? 'Approved' : 'Approve'}</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={async () => {
-                          await callStoreOps('deleteReview', { id: r.id });
-                          setReviews((prev) => prev.filter((x) => x.id !== r.id));
-                        }}
-                        className="px-3 py-1.5 rounded-xl bg-red-50 text-red-700 text-xs font-bold"
-                      >
-                        Delete
-                      </button>
-                    </div>
-                  </div>
-                ))
+                  );
+                })
               )}
             </div>
           </div>

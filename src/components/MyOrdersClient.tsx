@@ -17,6 +17,7 @@ import {
   Truck,
 } from 'lucide-react';
 import { StoreHeader } from '@/components/StoreHeader';
+import { openCustomerOtpLoginModal } from '@/components/CustomerOtpGate';
 import { WhatsAppIcon } from '@/components/StoreLogo';
 import { TrustFooter } from '@/components/TrustFooter';
 import { useStoreSettings } from '@/context/StoreSettingsContext';
@@ -96,6 +97,7 @@ export function MyOrdersClient({
 
   const [orders, setOrders] = useState<MyOrderView[]>([]);
   const [signedInEmail, setSignedInEmail] = useState<string | null>(null);
+  const [signedInPhone, setSignedInPhone] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -139,6 +141,9 @@ export function MyOrdersClient({
       setSignedInEmail(
         typeof data.signedInEmail === 'string' ? data.signedInEmail : null
       );
+      setSignedInPhone(
+        typeof data.signedInPhone === 'string' ? data.signedInPhone : null
+      );
 
       // Sync any account-matched receipts locally so they remain accessible immediately
       for (const ord of fetched) {
@@ -159,6 +164,9 @@ export function MyOrdersClient({
 
   useEffect(() => {
     void fetchOrders();
+    const onLoggedIn = () => void fetchOrders();
+    window.addEventListener('cg-customer-logged-in', onLoggedIn);
+    return () => window.removeEventListener('cg-customer-logged-in', onLoggedIn);
   }, []);
 
   const handleLookupOrder = async (e: React.FormEvent) => {
@@ -224,13 +232,24 @@ export function MyOrdersClient({
               <span>My Orders</span>
             </h1>
             <p className="text-xs sm:text-sm text-rg-muted-on-white mt-0.5">
-              {signedInEmail
-                ? `Showing orders linked to ${signedInEmail} and this device.`
-                : 'View your ordered products, delivery dates, invoices, and live status.'}
+              {signedInPhone
+                ? `Signed in with +91 ${signedInPhone}${signedInEmail ? ` · ${signedInEmail}` : ''}`
+                : signedInEmail
+                  ? `Showing orders linked to ${signedInEmail} and this device.`
+                  : 'View your ordered products, delivery dates, invoices, and live status.'}
             </p>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
+            {!signedInPhone && (
+              <button
+                type="button"
+                onClick={openCustomerOtpLoginModal}
+                className="min-h-[40px] inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-rg-accent bg-rg-tile hover:bg-rg-border text-xs font-bold text-rg-accent transition-colors"
+              >
+                <span>Mobile OTP Sign In</span>
+              </button>
+            )}
             <button
               type="button"
               onClick={() => setShowFindForm((prev) => !prev)}

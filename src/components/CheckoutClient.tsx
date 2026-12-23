@@ -172,6 +172,19 @@ export function CheckoutClient({
     } catch {
       // Guest checkout supported
     }
+
+    // Also prefill phone/name from verified Mobile OTP customer cookie if present
+    fetch('/api/auth/mobile-otp/session', { cache: 'no-store' })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (data?.customer?.phone) {
+          setPhone((prev) => prev || data.customer.phone);
+        }
+        if (data?.customer?.name) {
+          setName((prev) => prev || data.customer.name);
+        }
+      })
+      .catch(() => {});
   }, []);
 
   // Pincode autofill & COD eligibility check

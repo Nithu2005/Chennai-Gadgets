@@ -20,6 +20,9 @@ export function OffersPopup() {
     if (pathname.startsWith('/admin') || pathname === '/checkout') return;
     try {
       if (window.sessionStorage.getItem(POPUP_DISMISSED_KEY)) return;
+      const loginDone = window.localStorage.getItem('cg_customer_login_done_v1');
+      // Avoid popping OffersPopup over first-time OTP login or after OTP verification
+      if (!loginDone || loginDone === 'verified') return;
     } catch {
       return;
     }

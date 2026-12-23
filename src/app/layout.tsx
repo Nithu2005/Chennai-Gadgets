@@ -5,6 +5,7 @@ import { CartProvider } from '@/context/CartContext';
 import { StoreCustomerProvider } from '@/context/StoreCustomerContext';
 import { StoreSettingsProvider } from '@/context/StoreSettingsContext';
 import { CartDrawer } from '@/components/CartDrawer';
+import { CustomerOtpGate } from '@/components/CustomerOtpGate';
 import { FloatingCartCheckoutBar } from '@/components/FloatingCartCheckoutBar';
 import { FloatingWhatsAppButton } from '@/components/FloatingWhatsAppButton';
 import { OffersPopup } from '@/components/OffersPopup';
@@ -133,6 +134,7 @@ export default function RootLayout({
               <FloatingCartCheckoutBar />
               <FloatingWhatsAppButton />
               <OffersPopup />
+              <CustomerOtpGate />
             </CartProvider>
           </StoreCustomerProvider>
         </StoreSettingsProvider>

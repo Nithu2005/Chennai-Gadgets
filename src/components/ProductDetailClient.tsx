@@ -6,6 +6,7 @@ import Link from 'next/link';
 import {
   ArrowLeft,
   BadgePercent,
+  Camera,
   Check,
   ChevronLeft,
   ChevronRight,
@@ -43,6 +44,10 @@ import { useWhatsAppLink } from '@/hooks/useWhatsAppLink';
 import { MAX_TOTAL_VIDEOS } from '@/lib/constants';
 import { calculateDiscountPercent, formatINR } from '@/lib/format';
 import { calculateDualPricing } from '@/lib/pricing';
+import {
+  MAX_REVIEW_PHOTOS,
+  parseReviewPhotoUrls,
+} from '@/lib/reviews/photos';
 import { formatVideoDuration } from '@/lib/video/client';
 import {
   getCategoryPathFromName,
@@ -151,13 +156,21 @@ export function ProductDetailClient({
   const [pincodeError, setPincodeError] = useState<string | null>(null);
   const [pincodeInfo, setPincodeInfo] = useState<PincodeCheckState | null>(null);
 
-  // Write a Review form state
+  // Write a Review form state (supports star rating + Meesho-style product photos)
+  const [reviewsList, setReviewsList] = useState<Review[]>(reviews);
   const [reviewFormOpen, setReviewFormOpen] = useState(false);
   const [revName, setRevName] = useState('');
   const [revRating, setRevRating] = useState(5);
   const [revComment, setRevComment] = useState('');
+  const [revPhotos, setRevPhotos] = useState<string[]>([]);
+  const [revUploadingPhoto, setRevUploadingPhoto] = useState(false);
+  const [revZoomPhoto, setRevZoomPhoto] = useState<string | null>(null);
   const [revSubmitting, setRevSubmitting] = useState(false);
   const [revFeedback, setRevFeedback] = useState<string | null>(null);
+
+  useEffect(() => {
+    setReviewsList(reviews);
+  }, [reviews]);
 
   useEffect(() => {
     recordRecentlyViewed(product);
@@ -363,8 +376,47 @@ type GalleryMediaItem =
     }
   };
 
+  const handleReviewPhotoSelect = async (files: FileList | null) => {
+    if (!files || files.length === 0) return;
+    const remaining = MAX_REVIEW_PHOTOS - revPhotos.length;
+    if (remaining <= 0) {
+      setRevFeedback(`Maximum ${MAX_REVIEW_PHOTOS} photos per review.`);
+      return;
+    }
+
+    const picked = Array.from(files).slice(0, remaining);
+    setRevUploadingPhoto(true);
+    setRevFeedback(null);
+    const uploadedUrls: string[] = [];
+
+    try {
+      for (const file of picked) {
+        const fd = new FormData();
+        fd.append('file', file);
+        const res = await fetch('/api/reviews/upload', {
+          method: 'POST',
+          body: fd,
+        });
+        const data = await res.json();
+        if (!res.ok || !data.url) {
+          setRevFeedback(data.error || 'Could not upload one of the photos.');
+        } else {
+          uploadedUrls.push(String(data.url));
+        }
+      }
+      if (uploadedUrls.length > 0) {
+        setRevPhotos((prev) => [...prev, ...uploadedUrls].slice(0, MAX_REVIEW_PHOTOS));
+      }
+    } catch {
+      setRevFeedback('Network error uploading review photo.');
+    } finally {
+      setRevUploadingPhoto(false);
+    }
+  };
+
   const handleReviewSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (revUploadingPhoto) return;
     setRevFeedback(null);
     setRevSubmitting(true);
     try {
@@ -376,6 +428,7 @@ type GalleryMediaItem =
           customer_name: revName,
           rating: revRating,
           comment: revComment,
+          photo_urls: revPhotos,
         }),
       });
       const data = await res.json();
@@ -383,10 +436,14 @@ type GalleryMediaItem =
         setRevFeedback(data.error || 'Could not submit review.');
         return;
       }
+      if (data.review) {
+        setReviewsList((prev) => [data.review as Review, ...prev]);
+      }
       setRevFeedback(data.message);
       setRevName('');
       setRevComment('');
       setRevRating(5);
+      setRevPhotos([]);
     } catch {
       setRevFeedback('Network error submitting review.');
     } finally {
@@ -1102,7 +1159,7 @@ type GalleryMediaItem =
           </div>
         </div>
 
-        {/* Ratings & Reviews + Write a Review */}
+        {/* Ratings & Reviews + Write a Review (with Star Rating + Product Photos) */}
         <section
           aria-label="Customer Ratings and Reviews"
           className="rounded-2xl border border-rg-border bg-white p-5 sm:p-6 space-y-5"
@@ -1110,10 +1167,10 @@ type GalleryMediaItem =
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div>
               <h2 className="font-heading text-lg sm:text-xl font-bold text-rg-rosewood">
-                Customer Reviews ({reviews.length})
+                Customer Reviews ({reviewsList.length})
               </h2>
               <p className="text-xs text-rg-muted-on-white">
-                Only verified &amp; owner-approved reviews are shown publicly.
+                Share your star rating and real product photos from delivery.
               </p>
             </div>
             <button
@@ -1145,24 +1202,38 @@ type GalleryMediaItem =
                   placeholder="Your Name *"
                   className="px-3.5 py-2.5 rounded-xl border border-rg-border bg-white text-sm text-rg-rosewood"
                 />
-                <div className="flex items-center gap-2 px-3.5 py-2 rounded-xl border border-rg-border bg-white">
-                  <span className="text-xs font-bold text-rg-muted-on-white">Rating:</span>
-                  {[1, 2, 3, 4, 5].map((star) => (
-                    <button
-                      key={star}
-                      type="button"
-                      onClick={() => setRevRating(star)}
-                      aria-label={`Rate ${star} stars`}
-                    >
-                      <Star
-                        className={`w-5 h-5 ${
-                          star <= revRating
-                            ? 'fill-amber-400 text-amber-400'
-                            : 'text-rg-border'
-                        }`}
-                      />
-                    </button>
-                  ))}
+                <div className="flex items-center justify-between gap-2 px-3.5 py-2 rounded-xl border border-rg-border bg-white">
+                  <div className="flex items-center gap-1.5">
+                    <span className="text-xs font-bold text-rg-muted-on-white">Rating:</span>
+                    {[1, 2, 3, 4, 5].map((star) => (
+                      <button
+                        key={star}
+                        type="button"
+                        onClick={() => setRevRating(star)}
+                        aria-label={`Rate ${star} stars`}
+                        className="p-0.5 transition-transform hover:scale-110"
+                      >
+                        <Star
+                          className={`w-6 h-6 ${
+                            star <= revRating
+                              ? 'fill-amber-400 text-amber-400'
+                              : 'text-rg-border'
+                          }`}
+                        />
+                      </button>
+                    ))}
+                  </div>
+                  <span className="text-[11px] font-bold text-amber-700 shrink-0">
+                    {revRating === 5
+                      ? 'Excellent'
+                      : revRating === 4
+                        ? 'Very Good'
+                        : revRating === 3
+                          ? 'Good'
+                          : revRating === 2
+                            ? 'Fair'
+                            : 'Poor'}
+                  </span>
                 </div>
               </div>
 
@@ -1175,44 +1246,185 @@ type GalleryMediaItem =
                 className="w-full px-3.5 py-2.5 rounded-xl border border-rg-border bg-white text-sm text-rg-rosewood"
               />
 
+              {/* Meesho-style Real Product Photo Uploader */}
+              <div className="rounded-xl border border-dashed border-rg-border bg-white/80 p-3 space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <p className="text-xs font-bold text-rg-rosewood inline-flex items-center gap-1.5">
+                      <Camera className="w-4 h-4 text-rg-accent" />
+                      <span>Add Product Photos (Optional · {revPhotos.length}/{MAX_REVIEW_PHOTOS})</span>
+                    </p>
+                    <p className="text-[11px] text-rg-muted-on-white">
+                      Upload real photos of the product you received.
+                    </p>
+                  </div>
+
+                  {revPhotos.length < MAX_REVIEW_PHOTOS && (
+                    <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-rg-border bg-rg-tile hover:bg-rg-border text-xs font-bold text-rg-rosewood cursor-pointer">
+                      {revUploadingPhoto ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      ) : (
+                        <Plus className="w-3.5 h-3.5" />
+                      )}
+                      <span>{revUploadingPhoto ? 'Uploading...' : 'Add Photos'}</span>
+                      <input
+                        type="file"
+                        accept="image/*"
+                        multiple
+                        disabled={revUploadingPhoto}
+                        onChange={(e) => {
+                          void handleReviewPhotoSelect(e.target.files);
+                          e.currentTarget.value = '';
+                        }}
+                        className="sr-only"
+                      />
+                    </label>
+                  )}
+                </div>
+
+                {revPhotos.length > 0 && (
+                  <div className="flex flex-wrap gap-2">
+                    {revPhotos.map((src, idx) => (
+                      <div
+                        key={`${src}-${idx}`}
+                        className="relative w-16 h-16 rounded-xl overflow-hidden border border-rg-border bg-white"
+                      >
+                        <Image
+                          src={src}
+                          alt={`Uploaded review photo ${idx + 1}`}
+                          fill
+                          sizes="64px"
+                          className="object-cover"
+                        />
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setRevPhotos((prev) => prev.filter((_, i) => i !== idx))
+                          }
+                          aria-label="Remove review photo"
+                          className="absolute top-0.5 right-0.5 w-5 h-5 rounded-full bg-black/70 text-white flex items-center justify-center hover:bg-red-600"
+                        >
+                          <X className="w-3 h-3" />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+
               <button
                 type="submit"
-                disabled={revSubmitting}
-                className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-rg-primary hover:bg-rg-primary-hover text-white text-xs sm:text-sm font-bold"
+                disabled={revSubmitting || revUploadingPhoto}
+                className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-rg-primary hover:bg-rg-primary-hover text-white text-xs sm:text-sm font-bold disabled:opacity-60"
               >
-                {revSubmitting && <Loader2 className="w-4 h-4 animate-spin" />}
+                {(revSubmitting || revUploadingPhoto) && (
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                )}
                 <span>Submit Review</span>
               </button>
             </form>
           )}
 
-          {reviews.length === 0 ? (
+          {reviewsList.length === 0 ? (
             <p className="text-xs sm:text-sm text-rg-muted-on-white">
               No reviews yet for this product. Be the first to share your thoughts!
             </p>
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              {reviews.map((rev) => (
-                <div
-                  key={rev.id}
-                  className="rounded-xl border border-rg-border bg-rg-blush/40 p-4 space-y-2"
-                >
-                  <div className="flex items-center justify-between">
-                    <span className="text-sm font-bold text-rg-rosewood">
-                      {rev.customer_name}
-                    </span>
-                    <div className="flex items-center gap-0.5">
-                      {Array.from({ length: rev.rating }).map((_, idx) => (
-                        <Star
-                          key={idx}
-                          className="w-3.5 h-3.5 fill-amber-400 text-amber-400"
-                        />
-                      ))}
+              {reviewsList.map((rev) => {
+                const photos = parseReviewPhotoUrls(rev.photo_url);
+                return (
+                  <div
+                    key={rev.id}
+                    className="rounded-xl border border-rg-border bg-rg-blush/40 p-4 space-y-2.5"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <div>
+                        <span className="text-sm font-bold text-rg-rosewood block">
+                          {rev.customer_name}
+                        </span>
+                        {rev.created_at && (
+                          <span className="text-[10px] text-rg-muted-on-white">
+                            {new Date(rev.created_at).toLocaleDateString('en-IN', {
+                              day: 'numeric',
+                              month: 'short',
+                              year: 'numeric',
+                              timeZone: 'Asia/Kolkata',
+                            })}
+                          </span>
+                        )}
+                      </div>
+                      <div className="flex items-center gap-0.5 px-2 py-0.5 rounded-full bg-white border border-rg-border">
+                        {Array.from({ length: 5 }).map((_, idx) => (
+                          <Star
+                            key={idx}
+                            className={`w-3.5 h-3.5 ${
+                              idx < rev.rating
+                                ? 'fill-amber-400 text-amber-400'
+                                : 'text-rg-border'
+                            }`}
+                          />
+                        ))}
+                      </div>
                     </div>
+                    <p className="text-xs sm:text-sm text-rg-muted-on-white leading-relaxed">
+                      {rev.comment}
+                    </p>
+                    {photos.length > 0 && (
+                      <div className="flex flex-wrap gap-2 pt-1">
+                        {photos.map((photoSrc, pIdx) => (
+                          <button
+                            key={`${rev.id}-img-${pIdx}`}
+                            type="button"
+                            onClick={() => setRevZoomPhoto(photoSrc)}
+                            className="relative w-16 h-16 sm:w-20 sm:h-20 rounded-xl overflow-hidden border border-rg-border bg-white hover:ring-2 hover:ring-rg-accent transition-all"
+                            aria-label={`View photo ${pIdx + 1} from ${rev.customer_name}`}
+                          >
+                            <Image
+                              src={photoSrc}
+                              alt={`Customer photo ${pIdx + 1} by ${rev.customer_name}`}
+                              fill
+                              sizes="80px"
+                              className="object-cover"
+                            />
+                          </button>
+                        ))}
+                      </div>
+                    )}
                   </div>
-                  <p className="text-xs sm:text-sm text-rg-muted-on-white">{rev.comment}</p>
-                </div>
-              ))}
+                );
+              })}
+            </div>
+          )}
+
+          {revZoomPhoto && (
+            <div
+              role="dialog"
+              aria-modal="true"
+              aria-label="Customer review photo preview"
+              onClick={() => setRevZoomPhoto(null)}
+              className="fixed inset-0 z-[75] bg-black/80 flex items-center justify-center p-4"
+            >
+              <button
+                type="button"
+                onClick={() => setRevZoomPhoto(null)}
+                aria-label="Close photo preview"
+                className="absolute top-4 right-4 p-2.5 rounded-full bg-white text-rg-rosewood shadow-lg"
+              >
+                <X className="w-5 h-5" />
+              </button>
+              <div
+                onClick={(e) => e.stopPropagation()}
+                className="relative w-full max-w-lg aspect-square rounded-2xl overflow-hidden bg-white shadow-2xl"
+              >
+                <Image
+                  src={revZoomPhoto}
+                  alt="Customer review photo full view"
+                  fill
+                  sizes="(max-width: 640px) 100vw, 512px"
+                  className="object-contain"
+                />
+              </div>
             </div>
           )}
         </section>

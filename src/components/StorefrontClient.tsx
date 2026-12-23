@@ -29,6 +29,7 @@ import { useWhatsAppLink } from '@/hooks/useWhatsAppLink';
 import { calculateDiscountPercent, formatINR, formatPhonePairs } from '@/lib/format';
 import { getNewArrivalsList } from '@/lib/new-arrivals';
 import { calculateDualPricing } from '@/lib/pricing';
+import { parseReviewPhotoUrls } from '@/lib/reviews/photos';
 import { SITE_CONFIG } from '@/lib/siteConfig';
 import { getProductCanonicalPath } from '@/lib/validation/product';
 import { GENERAL_WHATSAPP_MESSAGE } from '@/lib/whatsapp';
@@ -446,17 +447,28 @@ export function StorefrontClient({
                   <p className="text-xs sm:text-sm text-rg-muted leading-relaxed">
                     {rev.comment}
                   </p>
-                  {rev.photo_url && (
-                    <div className="relative w-20 h-20 rounded-xl overflow-hidden border border-rg-border">
-                      <Image
-                        src={rev.photo_url}
-                        alt={`Review by ${rev.customer_name}`}
-                        fill
-                        sizes="80px"
-                        className="object-cover"
-                      />
-                    </div>
-                  )}
+                  {(() => {
+                    const photos = parseReviewPhotoUrls(rev.photo_url);
+                    if (photos.length === 0) return null;
+                    return (
+                      <div className="flex flex-wrap gap-2">
+                        {photos.map((photoSrc, pIdx) => (
+                          <div
+                            key={`${rev.id}-p-${pIdx}`}
+                            className="relative w-16 h-16 rounded-xl overflow-hidden border border-rg-border bg-white"
+                          >
+                            <Image
+                              src={photoSrc}
+                              alt={`Review by ${rev.customer_name}`}
+                              fill
+                              sizes="64px"
+                              className="object-cover"
+                            />
+                          </div>
+                        ))}
+                      </div>
+                    );
+                  })()}
                 </article>
               ))}
             </div>

@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { readVerifiedCustomerFromCookies } from '@/lib/auth/customer-otp';
 import { getCourierTrackingUrl } from '@/lib/couriers';
 import { fetchOrderCouponSummary } from '@/lib/coupons/post-purchase';
 import { enforceTrackRateLimit, extractClientIp } from '@/lib/orders/server';
@@ -116,7 +117,7 @@ export async function POST(request: Request) {
     verifiedOrderNumbers.add(newlyVerifiedReceipt.orderNumber);
   }
 
-  // 3) Also include any orders belonging to the signed-in customer session (verified server-side)
+  // 3) Include orders belonging to signed-in email customer OR verified Mobile OTP session
   let signedInUserId: string | null = null;
   let signedInEmail: string | null = null;
   try {
@@ -132,6 +133,9 @@ export async function POST(request: Request) {
     // Guest flow continues cleanly
   }
 
+  const verifiedOtpCustomer = readVerifiedCustomerFromCookies();
+  const signedInPhone = verifiedOtpCustomer?.phone || null;
+
   const orderMap = new Map<string, OrderRecord>();
 
   if (verifiedOrderNumbers.size > 0) {
@@ -143,6 +147,21 @@ export async function POST(request: Request) {
 
     if (Array.isArray(receiptRows)) {
       for (const row of receiptRows) {
+        orderMap.set(row.id, row as OrderRecord);
+      }
+    }
+  }
+
+  if (signedInPhone) {
+    const { data: phoneRows } = await service
+      .from('orders')
+      .select(PUBLIC_ORDER_FIELDS)
+      .eq('customer_phone', signedInPhone)
+      .order('created_at', { ascending: false })
+      .limit(40);
+
+    if (Array.isArray(phoneRows)) {
+      for (const row of phoneRows) {
         orderMap.set(row.id, row as OrderRecord);
       }
     }
@@ -203,6 +222,7 @@ export async function POST(request: Request) {
   return NextResponse.json({
     orders: enriched,
     signedInEmail,
+    signedInPhone,
     newlyVerifiedReceipt,
     lookupError,
   });

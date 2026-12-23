@@ -2,6 +2,10 @@ import { NextResponse } from 'next/server';
 import { requireOwnerSession } from '@/lib/auth/owner';
 import { updateAdminOrderById } from '@/lib/orders/admin';
 import { revalidateStorefrontPages } from '@/lib/revalidate-store';
+import {
+  deleteReviewStoragePhotos,
+  recomputeProductRating,
+} from '@/lib/reviews/photos';
 import { createServiceRoleClient } from '@/lib/supabase/server';
 
 /**
@@ -57,27 +61,9 @@ export async function POST(request: Request) {
           .single();
         if (error) return NextResponse.json({ error: error.message }, { status: 400 });
 
-        // Recompute product rating_avg & rating_count
         if (data?.product_id) {
-          const { data: approvedList } = await db
-            .from('reviews')
-            .select('rating')
-            .eq('product_id', data.product_id)
-            .eq('is_approved', true);
-          const count = approvedList?.length ?? 0;
-          const avg =
-            count > 0
-              ? Number(
-                  (
-                    approvedList!.reduce((s, r) => s + Number(r.rating), 0) /
-                    count
-                  ).toFixed(1)
-                )
-              : 0;
-          await db
-            .from('products')
-            .update({ rating_avg: avg, rating_count: count })
-            .eq('id', data.product_id);
+          await recomputeProductRating(db, data.product_id);
+          revalidateStorefrontPages([data.product_id]);
         }
 
         return NextResponse.json({ review: data });
@@ -85,8 +71,24 @@ export async function POST(request: Request) {
 
       case 'deleteReview': {
         const id = String(payload.id ?? '');
-        const { error } = await db.from('reviews').delete().eq('id', id);
+        const service = createServiceRoleClient() ?? db;
+        const { data: existingReview } = await service
+          .from('reviews')
+          .select('id, product_id, photo_url')
+          .eq('id', id)
+          .maybeSingle();
+
+        const { error } = await service.from('reviews').delete().eq('id', id);
         if (error) return NextResponse.json({ error: error.message }, { status: 400 });
+
+        if (existingReview) {
+          await deleteReviewStoragePhotos(service, existingReview.photo_url);
+          if (existingReview.product_id) {
+            await recomputeProductRating(service, existingReview.product_id);
+            revalidateStorefrontPages([existingReview.product_id]);
+          }
+        }
+
         return NextResponse.json({ ok: true });
       }
 

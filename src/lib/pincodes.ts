@@ -8,18 +8,11 @@ export interface PincodeLookupResult {
   estimatedDeliveryDate: string;
 }
 
-export const STANDARD_DELIVERY_DAYS = 3;
+export const STANDARD_DELIVERY_MIN_DAYS = 3;
+export const STANDARD_DELIVERY_MAX_DAYS = 4;
+export const STANDARD_DELIVERY_DAYS = STANDARD_DELIVERY_MIN_DAYS;
 
-export function formatEstimatedDeliveryDate(
-  days: number = STANDARD_DELIVERY_DAYS,
-  baseDate: Date = new Date()
-): string {
-  const safeDays = Math.max(
-    1,
-    Math.round(Number.isFinite(days) ? days : STANDARD_DELIVERY_DAYS)
-  );
-  // Compute the current calendar date in IST (Asia/Kolkata) so UTC server time
-  // never shifts the expected delivery date around midnight.
+function addIstDays(baseDate: Date, days: number): Date {
   const istDateStr = new Intl.DateTimeFormat('en-CA', {
     timeZone: 'Asia/Kolkata',
     year: 'numeric',
@@ -27,15 +20,41 @@ export function formatEstimatedDeliveryDate(
     day: '2-digit',
   }).format(baseDate);
   const [year, month, day] = istDateStr.split('-').map(Number);
-  const targetUtc = new Date(
-    Date.UTC(year || 2026, (month || 1) - 1, (day || 1) + safeDays, 12, 0, 0)
+  return new Date(
+    Date.UTC(year || 2026, (month || 1) - 1, (day || 1) + days, 12, 0, 0)
   );
-  return targetUtc.toLocaleDateString('en-IN', {
+}
+
+function formatIstShortDate(dt: Date): string {
+  return dt.toLocaleDateString('en-IN', {
     timeZone: 'Asia/Kolkata',
     weekday: 'short',
     day: 'numeric',
     month: 'short',
   });
+}
+
+export function formatEstimatedDeliveryDate(
+  minDays: number = STANDARD_DELIVERY_MIN_DAYS,
+  baseDate: Date = new Date(),
+  maxDays: number = STANDARD_DELIVERY_MAX_DAYS
+): string {
+  const safeMin = Math.max(
+    1,
+    Math.round(Number.isFinite(minDays) ? minDays : STANDARD_DELIVERY_MIN_DAYS)
+  );
+  const safeMax = Math.max(
+    safeMin + 1,
+    Math.round(
+      Number.isFinite(maxDays) ? maxDays : safeMin + 1
+    )
+  );
+
+  // Compute today's calendar date explicitly in India Standard Time (Asia/Kolkata)
+  // so UTC server midnight never shifts the 3 - 4 days delivery window.
+  const firstDate = formatIstShortDate(addIstDays(baseDate, safeMin));
+  const secondDate = formatIstShortDate(addIstDays(baseDate, safeMax));
+  return `${firstDate} or ${secondDate} (${safeMin} - ${safeMax} days)`;
 }
 
 /**

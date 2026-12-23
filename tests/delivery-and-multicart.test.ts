@@ -68,40 +68,50 @@ const SAMPLE_EARBUDS: Product = {
   created_at: '2026-01-01T00:00:00.000Z',
 };
 
-describe('Standard Order + 3 Days Delivery Date (IST)', () => {
-  it('uses 3 standard delivery days', () => {
+describe('Standard Order + 3 to 4 Days Delivery Window (IST)', () => {
+  it('uses 3 standard minimum delivery days', () => {
     expect(STANDARD_DELIVERY_DAYS).toBe(3);
   });
 
-  it('adds exactly 3 days in IST when ordered on 23 Dec 2026', () => {
-    // 23 Dec 2026, 18:16 IST
+  it('adds 3 - 4 days in IST when ordered on 23 Dec 2026', () => {
+    // 23 Dec 2026, 18:16 IST -> 26 Dec or 27 Dec (3 - 4 days)
     const dec23IstEvening = new Date('2026-12-23T12:46:39Z');
     const formatted = formatEstimatedDeliveryDate(STANDARD_DELIVERY_DAYS, dec23IstEvening);
-    expect(formatted).toContain('26');
-    expect(formatted).toContain('Dec');
+    expect(formatted).toContain('26 Dec');
+    expect(formatted).toContain('27 Dec');
+    expect(formatted).toContain('3 - 4 days');
   });
 
-  it('keeps IST calendar day 23 Dec late at night (23:55 IST) -> 26 Dec without UTC shift', () => {
+  it('shows 27 Dec or 28 Dec (3 - 4 days) when ordered on 24 Dec 2026 IST', () => {
+    const dec24Ist = new Date('2026-12-24T10:00:00+05:30');
+    const formatted = formatEstimatedDeliveryDate(3, dec24Ist);
+    expect(formatted).toContain('27 Dec');
+    expect(formatted).toContain('28 Dec');
+    expect(formatted).toContain('3 - 4 days');
+  });
+
+  it('keeps IST calendar day 23 Dec late at night (23:55 IST) -> 26 or 27 Dec without UTC shift', () => {
     // 23:55 IST is 18:25 UTC on Dec 23
     const dec23LateIst = new Date('2026-12-23T18:25:00Z');
     const formatted = formatEstimatedDeliveryDate(3, dec23LateIst);
-    expect(formatted).toContain('26');
-    expect(formatted).toContain('Dec');
+    expect(formatted).toContain('26 Dec');
+    expect(formatted).toContain('27 Dec');
+    expect(formatted).toContain('3 - 4 days');
   });
 
-  it('rolls over cleanly to 27 Dec once midnight passes in IST (00:05 IST on 24 Dec)', () => {
+  it('rolls over cleanly to 27 or 28 Dec once midnight passes in IST (00:05 IST on 24 Dec)', () => {
     // 24 Dec 00:05 IST is 23 Dec 18:35 UTC!
     const dec24EarlyIst = new Date('2026-12-23T18:35:00Z');
     const formatted = formatEstimatedDeliveryDate(3, dec24EarlyIst);
-    expect(formatted).toContain('27');
-    expect(formatted).toContain('Dec');
+    expect(formatted).toContain('27 Dec');
+    expect(formatted).toContain('28 Dec');
   });
 
-  it('rolls cleanly across month/year boundaries (30 Dec -> 2 Jan)', () => {
+  it('rolls cleanly across month/year boundaries (30 Dec -> 2 Jan or 3 Jan)', () => {
     const dec30Ist = new Date('2026-12-30T10:00:00+05:30');
     const formatted = formatEstimatedDeliveryDate(3, dec30Ist);
-    expect(formatted).toContain('2');
-    expect(formatted).toContain('Jan');
+    expect(formatted).toContain('2 Jan');
+    expect(formatted).toContain('3 Jan');
   });
 });
 
