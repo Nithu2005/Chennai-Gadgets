@@ -31,6 +31,8 @@ export function CustomerOtpGate() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [resendSeconds, setResendSeconds] = useState(0);
+  const [smsConfigured, setSmsConfigured] = useState(true);
+  const [loginMode, setLoginMode] = useState<'otp_sent' | 'direct_signed_in'>('otp_sent');
 
   const isHomeEntryPage = pathname === '/';
 
@@ -39,6 +41,16 @@ export function CustomerOtpGate() {
       setStep('phone');
       setError(null);
       setOtp('');
+      fetch('/api/auth/mobile-otp/session', { cache: 'no-store' })
+        .then((res) => (res.ok ? res.json() : null))
+        .then((data) => {
+          if (typeof data?.smsConfigured === 'boolean') {
+            setSmsConfigured(data.smsConfigured);
+          }
+        })
+        .catch(() => {
+          // Keep existing mode
+        });
       setOpen(true);
     };
     window.addEventListener('cg-open-otp-login', onOpenManual);
@@ -62,6 +74,9 @@ export function CustomerOtpGate() {
       .then((res) => (res.ok ? res.json() : null))
       .then((data) => {
         if (cancelled) return;
+        if (typeof data?.smsConfigured === 'boolean') {
+          setSmsConfigured(data.smsConfigured);
+        }
         if (data?.customer?.phone) {
           try {
             window.localStorage.setItem(LOGIN_DONE_KEY, 'verified');
@@ -130,6 +145,16 @@ export function CustomerOtpGate() {
         setError(data.error || 'Could not send OTP.');
         return;
       }
+      if (data.mode === 'direct_signed_in') {
+        persistProfileLocally(cleanPhone, data.customer?.name || name.trim());
+        setLoginMode('direct_signed_in');
+        setStep('done');
+        window.setTimeout(() => {
+          setOpen(false);
+        }, 950);
+        return;
+      }
+      setLoginMode('otp_sent');
       setStep('otp');
       setResendSeconds(30);
     } catch {
@@ -165,6 +190,7 @@ export function CustomerOtpGate() {
         return;
       }
       persistProfileLocally(cleanPhone, data.customer?.name || name.trim());
+      setLoginMode('otp_sent');
       setStep('done');
       window.setTimeout(() => {
         setOpen(false);
@@ -193,7 +219,9 @@ export function CustomerOtpGate() {
           </h2>
           <p className="text-xs text-rg-muted-on-white leading-relaxed">
             {step === 'phone'
-              ? 'Sign in with your mobile number & OTP to view your orders and get faster checkout.'
+              ? smsConfigured
+                ? 'Sign in with your mobile number & OTP to view your orders and get faster checkout.'
+                : 'Enter your mobile number to view your orders and get faster checkout.'
               : step === 'otp'
                 ? `Enter the 6-digit OTP sent to +91 ${cleanPhone}`
                 : 'Signed in! Entering store...'}
@@ -213,7 +241,9 @@ export function CustomerOtpGate() {
           <div className="rounded-2xl bg-emerald-50 border border-emerald-200 p-5 text-center space-y-2">
             <CheckCircle2 className="w-10 h-10 text-emerald-600 mx-auto" />
             <p className="text-sm font-extrabold text-emerald-800">
-              Mobile Verified (+91 {cleanPhone})
+              {loginMode === 'direct_signed_in'
+                ? `Signed In (+91 ${cleanPhone})`
+                : `Mobile Verified (+91 ${cleanPhone})`}
             </p>
             <p className="text-xs text-emerald-700">
               Enjoy shopping with 25% OFF on Online Prepaid orders!
@@ -279,7 +309,7 @@ export function CustomerOtpGate() {
               ) : (
                 <Smartphone className="w-4 h-4" />
               )}
-              <span>Send OTP</span>
+              <span>{smsConfigured ? 'Send OTP' : 'Continue to Store'}</span>
             </button>
           </form>
         ) : (

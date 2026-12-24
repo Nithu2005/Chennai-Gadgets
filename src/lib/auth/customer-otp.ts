@@ -1,5 +1,6 @@
 import crypto from 'crypto';
 import { cookies } from 'next/headers';
+import { createServiceRoleClient } from '@/lib/supabase/server';
 
 export const CUSTOMER_OTP_CHALLENGE_COOKIE = 'cg_otp_challenge';
 export const CUSTOMER_SESSION_COOKIE = 'cg_customer_session';
@@ -146,5 +147,41 @@ export function readVerifiedCustomerFromCookies(): CustomerSessionPayload | null
     return verifyCustomerSessionToken(token);
   } catch {
     return null;
+  }
+}
+
+/** Insert or update customer profile in Supabase after mobile sign-in. */
+export async function upsertCustomerRecord(params: {
+  phone: string;
+  name?: string;
+  source?: string;
+}): Promise<void> {
+  const service = createServiceRoleClient();
+  if (!service) return;
+
+  const cleanName = (params.name || '').trim().slice(0, 80);
+  try {
+    const { data: existing } = await service
+      .from('customers')
+      .select('id, name')
+      .eq('phone', params.phone)
+      .maybeSingle();
+
+    if (existing) {
+      if (cleanName && !existing.name) {
+        await service
+          .from('customers')
+          .update({ name: cleanName })
+          .eq('id', existing.id);
+      }
+    } else {
+      await service.from('customers').insert({
+        phone: params.phone,
+        name: cleanName || 'Store Visitor',
+        source: params.source || 'otp_login',
+      });
+    }
+  } catch {
+    // Non-fatal if customer upsert hits optional column constraint
   }
 }

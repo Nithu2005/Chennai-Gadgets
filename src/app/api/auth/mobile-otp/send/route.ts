@@ -2,7 +2,10 @@ import crypto from 'crypto';
 import { NextResponse } from 'next/server';
 import {
   CUSTOMER_OTP_CHALLENGE_COOKIE,
+  CUSTOMER_SESSION_COOKIE,
+  createCustomerSessionToken,
   createOtpChallengeToken,
+  upsertCustomerRecord,
 } from '@/lib/auth/customer-otp';
 import { sendOtpSms } from '@/lib/messaging/providers';
 import { enforceKeyedRateLimit, extractClientIp } from '@/lib/orders/server';
@@ -49,17 +52,34 @@ export async function POST(request: Request) {
 
   const smsRes = await sendOtpSms({ phone, name, otp });
   if (!smsRes.ok) {
+    if (smsRes.unconfigured) {
+      // Free mobile sign-in mode when no paid SMS gateway key is configured yet.
+      await upsertCustomerRecord({ phone, name, source: 'mobile_login' });
+      const sessionToken = createCustomerSessionToken({ phone, name });
+      const directRes = NextResponse.json({
+        ok: true,
+        mode: 'direct_signed_in',
+        customer: { phone, name },
+        message: `Signed in with +91 ${phone}.`,
+      });
+      directRes.cookies.delete(CUSTOMER_OTP_CHALLENGE_COOKIE);
+      directRes.cookies.set(CUSTOMER_SESSION_COOKIE, sessionToken, {
+        httpOnly: true,
+        sameSite: 'lax',
+        secure: isHttps,
+        path: '/',
+        maxAge: 30 * 24 * 60 * 60,
+      });
+      return directRes;
+    }
+
     return NextResponse.json(
       {
         ok: false,
-        code: smsRes.unconfigured
-          ? 'OTP_GATEWAY_NOT_CONFIGURED'
-          : 'OTP_DELIVERY_FAILED',
-        error: smsRes.unconfigured
-          ? 'Live SMS OTP is not connected yet. Store owner needs to add TWOFACTOR_API_KEY or FAST2SMS_API_KEY in Vercel.'
-          : smsRes.error || 'Unable to send OTP right now. Please try again.',
+        code: 'OTP_DELIVERY_FAILED',
+        error: smsRes.error || 'Unable to send OTP right now. Please try again.',
       },
-      { status: smsRes.unconfigured ? 503 : 502 }
+      { status: 502 }
     );
   }
 

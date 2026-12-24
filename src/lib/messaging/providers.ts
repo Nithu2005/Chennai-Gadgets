@@ -270,9 +270,58 @@ export async function sendSms(params: {
   }
 }
 
+function getOtpSmsConfig() {
+  const twoFactorKey = process.env.TWOFACTOR_API_KEY?.trim() || '';
+  const fast2smsKey =
+    process.env.FAST2SMS_API_KEY?.trim() ||
+    ((process.env.SMS_PROVIDER?.trim() || '').toLowerCase() === 'fast2sms'
+      ? process.env.SMS_API_KEY?.trim() || ''
+      : '');
+  const msg91Key =
+    process.env.MSG91_AUTH_KEY?.trim() ||
+    ((process.env.SMS_PROVIDER?.trim() || '').toLowerCase() === 'msg91'
+      ? process.env.SMS_API_KEY?.trim() || ''
+      : '');
+  const msg91OtpTemplate =
+    process.env.MSG91_OTP_TEMPLATE_ID?.trim() ||
+    process.env.SMS_OTP_DLT_TEMPLATE_ID?.trim() ||
+    '';
+  const twilioSid = process.env.TWILIO_ACCOUNT_SID?.trim() || '';
+  const twilioToken = process.env.TWILIO_AUTH_TOKEN?.trim() || '';
+  const twilioSmsFrom = process.env.TWILIO_FROM_NUMBER?.trim() || '';
+  const waPhoneId = process.env.WHATSAPP_PHONE_NUMBER_ID?.trim() || '';
+  const waToken = process.env.WHATSAPP_ACCESS_TOKEN?.trim() || '';
+  const waOtpTemplate = process.env.WHATSAPP_OTP_TEMPLATE_NAME?.trim() || '';
+
+  return {
+    twoFactorKey,
+    fast2smsKey,
+    msg91Key,
+    msg91OtpTemplate,
+    twilioSid,
+    twilioToken,
+    twilioSmsFrom,
+    waPhoneId,
+    waToken,
+    waOtpTemplate,
+  };
+}
+
+/** Returns true when at least one live OTP SMS/WhatsApp provider is configured. */
+export function isOtpSmsConfigured(): boolean {
+  const cfg = getOtpSmsConfig();
+  return Boolean(
+    cfg.twoFactorKey ||
+      cfg.fast2smsKey ||
+      (cfg.msg91Key && cfg.msg91OtpTemplate) ||
+      (cfg.twilioSid && cfg.twilioToken && cfg.twilioSmsFrom) ||
+      (cfg.waPhoneId && cfg.waToken && cfg.waOtpTemplate)
+  );
+}
+
 /**
  * Send live 6-digit login OTP to customer mobile number via configured provider
- * (Fast2SMS OTP/DLT, MSG91 OTP v5, Twilio SMS, or Meta WhatsApp OTP template).
+ * (2Factor.in, Fast2SMS OTP/DLT, MSG91 OTP v5, Twilio SMS, or Meta WhatsApp OTP template).
  * Never falls back to displaying OTP on screen.
  */
 export async function sendOtpSms(params: {
@@ -285,8 +334,10 @@ export async function sendOtpSms(params: {
     return { ok: false, error: 'Invalid 10-digit Indian mobile number.' };
   }
 
+  const cfg = getOtpSmsConfig();
+
   // 0) 2Factor.in Indian SMS OTP (https://2factor.in — easy API-key OTP delivery)
-  const twoFactorKey = process.env.TWOFACTOR_API_KEY?.trim() || '';
+  const twoFactorKey = cfg.twoFactorKey;
   if (twoFactorKey) {
     try {
       const tpl = process.env.TWOFACTOR_OTP_TEMPLATE?.trim() || '';

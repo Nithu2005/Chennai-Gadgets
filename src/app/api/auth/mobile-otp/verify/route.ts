@@ -4,10 +4,10 @@ import {
   CUSTOMER_OTP_CHALLENGE_COOKIE,
   CUSTOMER_SESSION_COOKIE,
   createCustomerSessionToken,
+  upsertCustomerRecord,
   verifyOtpChallengeToken,
 } from '@/lib/auth/customer-otp';
 import { enforceKeyedRateLimit, extractClientIp } from '@/lib/orders/server';
-import { createServiceRoleClient } from '@/lib/supabase/server';
 
 export async function POST(request: Request) {
   let body: { phone?: unknown; otp?: unknown; name?: unknown };
@@ -54,33 +54,7 @@ export async function POST(request: Request) {
   }
 
   const customerName = overrideName || check.payload.name || '';
-  const service = createServiceRoleClient();
-  if (service) {
-    try {
-      const { data: existing } = await service
-        .from('customers')
-        .select('id, name')
-        .eq('phone', phone)
-        .maybeSingle();
-
-      if (existing) {
-        if (customerName && !existing.name) {
-          await service
-            .from('customers')
-            .update({ name: customerName })
-            .eq('id', existing.id);
-        }
-      } else {
-        await service.from('customers').insert({
-          phone,
-          name: customerName || 'Store Visitor',
-          source: 'otp_login',
-        });
-      }
-    } catch {
-      // Non-fatal if customer upsert hits optional column constraint
-    }
-  }
+  await upsertCustomerRecord({ phone, name: customerName, source: 'otp_login' });
 
   const sessionToken = createCustomerSessionToken({
     phone,

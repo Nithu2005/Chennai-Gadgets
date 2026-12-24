@@ -3,11 +3,13 @@ import {
   CUSTOMER_SESSION_COOKIE,
   readVerifiedCustomerFromCookies,
 } from '@/lib/auth/customer-otp';
+import { isOtpSmsConfigured } from '@/lib/messaging/providers';
 
 export async function GET() {
   const verified = readVerifiedCustomerFromCookies();
   return NextResponse.json({
     customer: verified ? { phone: verified.phone, name: verified.name } : null,
+    smsConfigured: isOtpSmsConfigured(),
   });
 }
 
