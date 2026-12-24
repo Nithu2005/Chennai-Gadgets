@@ -14,6 +14,7 @@ import {
   BarChart3,
   Bell,
   Check,
+  Copy,
   Download,
   ExternalLink,
   ImagePlus,
@@ -70,6 +71,10 @@ import {
   processSquareHeroBannerFile,
 } from '@/lib/image/compress';
 import { POLICY_PAGES, type PolicySlug } from '@/lib/policies';
+import {
+  buildCustomerWhatsAppInvoiceHref,
+  formatSellerShippingLabelText,
+} from '@/lib/orders/invoice-and-label';
 import { parseReviewPhotoUrls } from '@/lib/reviews/photos';
 import {
   PRODUCT_CATEGORIES,
@@ -207,6 +212,14 @@ export function AdminDashboardClient({
   }, [alerts?.liveOrders]);
   const [customers, setCustomers] = useState<CustomerRecord[]>(initialCustomers);
   const [reviews, setReviews] = useState<Review[]>(initialReviews);
+  const [editingReviewId, setEditingReviewId] = useState<string | null>(null);
+  const [editRevName, setEditRevName] = useState('');
+  const [editRevRating, setEditRevRating] = useState(5);
+  const [editRevComment, setEditRevComment] = useState('');
+  const [editRevPhotos, setEditRevPhotos] = useState<string[]>([]);
+  const [editRevApproved, setEditRevApproved] = useState(true);
+  const [savingReview, setSavingReview] = useState(false);
+  const [copiedOrderLabelId, setCopiedOrderLabelId] = useState<string | null>(null);
   const [banners, setBanners] = useState<HeroBanner[]>(initialBanners);
   const [coupons] = useState<Coupon[]>(initialCoupons);
   const [pincodes, setPincodes] = useState<ServiceablePincode[]>(initialPincodes);
@@ -1382,11 +1395,6 @@ export function AdminDashboardClient({
                     ord.payment_status === 'cod_pending' || ord.payment_status === 'cod';
                   const isUnseen = !ord.seen_at && isAlertableOrder(ord);
                   const isOnline = isOnlinePaymentMethod(ord.payment_method);
-                  const notifyWaText = encodeURIComponent(
-                    `Hi ${ord.customer_name}, your Chennai Gadgets order ${ord.order_number} is now ${ORDER_STATUS_LABELS[normStatus]}${
-                      ord.tracking_number ? ` (Tracking: ${ord.tracking_number})` : ''
-                    }.`
-                  );
 
                   return (
                     <div
@@ -1560,6 +1568,42 @@ export function AdminDashboardClient({
 
                         <button
                           type="button"
+                          onClick={async () => {
+                            try {
+                              await navigator.clipboard.writeText(
+                                formatSellerShippingLabelText(ord)
+                              );
+                              setCopiedOrderLabelId(ord.id);
+                              window.setTimeout(() => setCopiedOrderLabelId(null), 1800);
+                            } catch {
+                              // Clipboard blocked
+                            }
+                          }}
+                          className="inline-flex items-center gap-1 px-3 py-2 rounded-xl border border-rg-border bg-rg-blush hover:bg-rg-tile text-xs font-bold text-rg-rosewood"
+                        >
+                          {copiedOrderLabelId === ord.id ? (
+                            <>
+                              <Check className="w-3.5 h-3.5 text-emerald-700" />
+                              <span>Copied Label</span>
+                            </>
+                          ) : (
+                            <>
+                              <Copy className="w-3.5 h-3.5" />
+                              <span>Copy Label</span>
+                            </>
+                          )}
+                        </button>
+
+                        <Link
+                          href={`/admin/orders/${encodeURIComponent(ord.id)}?print=label`}
+                          className="inline-flex items-center gap-1 px-3 py-2 rounded-xl bg-rg-primary hover:bg-rg-primary-hover text-white text-xs font-bold"
+                        >
+                          <Printer className="w-3.5 h-3.5" />
+                          <span>Print Label</span>
+                        </Link>
+
+                        <button
+                          type="button"
                           onClick={() => {
                             setSelectedOrder(ord);
                             setTrackingDraft(ord.tracking_number || '');
@@ -1570,13 +1614,13 @@ export function AdminDashboardClient({
                         </button>
 
                         <a
-                          href={`https://api.whatsapp.com/send?phone=91${ord.customer_phone.replace(/\D/g, '').slice(-10)}&text=${notifyWaText}`}
+                          href={buildCustomerWhatsAppInvoiceHref(ord)}
                           target="_blank"
                           rel="noopener noreferrer"
                           className="inline-flex items-center gap-1 px-3 py-2 rounded-xl bg-rg-wa hover:bg-rg-wa-hover text-white text-xs font-bold"
                         >
                           <WhatsAppIcon className="w-3.5 h-3.5" />
-                          <span>Notify</span>
+                          <span>Invoice WA</span>
                         </a>
                       </div>
                     </div>
@@ -1753,12 +1797,31 @@ export function AdminDashboardClient({
                     </button>
                     <button
                       type="button"
-                      onClick={() => window.print()}
+                      onClick={async () => {
+                        try {
+                          await navigator.clipboard.writeText(
+                            formatSellerShippingLabelText(selectedOrder)
+                          );
+                          setCopiedOrderLabelId(selectedOrder.id);
+                          window.setTimeout(() => setCopiedOrderLabelId(null), 1800);
+                        } catch {
+                          // Clipboard blocked
+                        }
+                      }}
+                      className="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-rg-tile hover:bg-rg-border text-xs font-bold text-rg-rosewood"
+                    >
+                      <Copy className="w-3.5 h-3.5" />
+                      <span>
+                        {copiedOrderLabelId === selectedOrder.id ? 'Label Copied!' : 'Copy Shipping Label'}
+                      </span>
+                    </button>
+                    <Link
+                      href={`/admin/orders/${encodeURIComponent(selectedOrder.id)}?print=label`}
                       className="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl border border-rg-border bg-white hover:bg-rg-tile text-xs font-bold text-rg-rosewood"
                     >
                       <Printer className="w-3.5 h-3.5" />
-                      <span>Print Slip</span>
-                    </button>
+                      <span>Print Label</span>
+                    </Link>
                   </div>
                 </div>
               </div>
@@ -1910,7 +1973,7 @@ export function AdminDashboardClient({
           </div>
         )}
 
-        {/* 5. REVIEWS (with Product Name, Photos, Star Rating & Owner Delete) */}
+        {/* 5. REVIEWS (with Product Name, Photos, Star Rating, Owner Edit & Delete) */}
         {activeTab === 'reviews' && (
           <div className="space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1919,7 +1982,7 @@ export function AdminDashboardClient({
                   Customer Reviews ({reviews.length})
                 </h1>
                 <p className="text-xs text-rg-muted-on-white">
-                  Inspect customer star ratings and uploaded photos. You can hide or delete any review anytime.
+                  Inspect customer star ratings and uploaded photos. Edit, hide, or delete any review anytime.
                 </p>
               </div>
             </div>
@@ -1932,87 +1995,246 @@ export function AdminDashboardClient({
                 reviews.map((r) => {
                   const reviewProduct = products.find((p) => p.id === r.product_id);
                   const photos = parseReviewPhotoUrls(r.photo_url);
+                  const isEditing = editingReviewId === r.id;
+
                   return (
-                    <div
-                      key={r.id}
-                      className="p-4 flex flex-col sm:flex-row sm:items-start justify-between gap-3"
-                    >
-                      <div className="space-y-1.5 min-w-0 flex-1">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <span className="text-sm font-bold text-rg-rosewood">
-                            {r.customer_name}
-                          </span>
-                          <span className="inline-flex items-center gap-0.5 px-2 py-0.5 rounded-full bg-amber-50 border border-amber-200 text-amber-700 text-xs font-extrabold">
-                            {r.rating}★
-                          </span>
-                          {reviewProduct && (
-                            <span className="text-xs font-semibold text-rg-accent truncate max-w-xs">
-                              {reviewProduct.name}
-                            </span>
-                          )}
-                        </div>
-                        <p className="text-xs sm:text-sm text-rg-muted-on-white">
-                          {r.comment}
-                        </p>
-                        {photos.length > 0 && (
-                          <div className="flex flex-wrap gap-2 pt-1">
-                            {photos.map((photoSrc, idx) => (
-                              <a
-                                key={`${r.id}-rp-${idx}`}
-                                href={photoSrc}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                className="relative w-14 h-14 rounded-lg overflow-hidden border border-rg-border bg-white block hover:ring-2 hover:ring-rg-accent"
-                              >
-                                <Image
-                                  src={photoSrc}
-                                  alt={`Review photo ${idx + 1}`}
-                                  fill
-                                  sizes="56px"
-                                  className="object-cover"
-                                />
-                              </a>
-                            ))}
+                    <div key={r.id} className="p-4 space-y-3">
+                      {isEditing ? (
+                        <div className="rounded-xl border border-rg-border bg-rg-blush/50 p-3.5 space-y-3">
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                            <input
+                              type="text"
+                              value={editRevName}
+                              onChange={(e) => setEditRevName(e.target.value)}
+                              placeholder="Customer Name"
+                              className="px-3 py-2 rounded-xl border border-rg-border bg-white text-xs sm:text-sm"
+                            />
+                            <div className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-rg-border bg-white">
+                              <span className="text-xs font-bold text-rg-muted-on-white">Rating:</span>
+                              {[1, 2, 3, 4, 5].map((star) => (
+                                <button
+                                  key={star}
+                                  type="button"
+                                  onClick={() => setEditRevRating(star)}
+                                  aria-label={`Set ${star} stars`}
+                                >
+                                  <Star
+                                    className={`w-5 h-5 ${
+                                      star <= editRevRating
+                                        ? 'fill-amber-400 text-amber-400'
+                                        : 'text-rg-border'
+                                    }`}
+                                  />
+                                </button>
+                              ))}
+                            </div>
                           </div>
-                        )}
-                      </div>
-                      <div className="flex items-center gap-2 shrink-0">
-                        <button
-                          type="button"
-                          onClick={async () => {
-                            const data = await callStoreOps('toggleReviewApproval', {
-                              id: r.id,
-                              is_approved: !r.is_approved,
-                            });
-                            setReviews((prev) =>
-                              prev.map((x) => (x.id === r.id ? data.review : x))
-                            );
-                          }}
-                          className={`inline-flex items-center gap-1 px-3 py-1.5 rounded-xl text-xs font-bold ${
-                            r.is_approved
-                              ? 'bg-emerald-50 text-emerald-700'
-                              : 'bg-amber-50 text-amber-700'
-                          }`}
-                        >
-                          <Check className="w-3.5 h-3.5" />
-                          <span>{r.is_approved ? 'Visible' : 'Approve'}</span>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={async () => {
-                            if (!window.confirm('Delete this customer review permanently?')) {
-                              return;
-                            }
-                            await callStoreOps('deleteReview', { id: r.id });
-                            setReviews((prev) => prev.filter((x) => x.id !== r.id));
-                            setBannerMsg({ type: 'ok', text: 'Customer review deleted.' });
-                          }}
-                          className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-red-50 hover:bg-red-100 text-red-700 text-xs font-bold"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                          <span>Delete</span>
-                        </button>
-                      </div>
+
+                          <textarea
+                            rows={3}
+                            value={editRevComment}
+                            onChange={(e) => setEditRevComment(e.target.value)}
+                            className="w-full px-3 py-2 rounded-xl border border-rg-border bg-white text-xs sm:text-sm"
+                          />
+
+                          {editRevPhotos.length > 0 && (
+                            <div className="flex flex-wrap gap-2">
+                              {editRevPhotos.map((src, idx) => (
+                                <div
+                                  key={`${r.id}-editp-${idx}`}
+                                  className="relative w-14 h-14 rounded-lg overflow-hidden border border-rg-border bg-white"
+                                >
+                                  <Image
+                                    src={src}
+                                    alt={`Photo ${idx + 1}`}
+                                    fill
+                                    sizes="56px"
+                                    className="object-cover"
+                                  />
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      setEditRevPhotos((prev) =>
+                                        prev.filter((_, i) => i !== idx)
+                                      )
+                                    }
+                                    aria-label="Remove review photo"
+                                    className="absolute top-0.5 right-0.5 w-4 h-4 rounded-full bg-black/75 text-white flex items-center justify-center"
+                                  >
+                                    <X className="w-2.5 h-2.5" />
+                                  </button>
+                                </div>
+                              ))}
+                            </div>
+                          )}
+
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <label className="inline-flex items-center gap-2 text-xs font-bold text-rg-rosewood cursor-pointer">
+                              <input
+                                type="checkbox"
+                                checked={editRevApproved}
+                                onChange={(e) => setEditRevApproved(e.target.checked)}
+                                className="accent-rg-accent"
+                              />
+                              <span>Visible on Storefront</span>
+                            </label>
+                            <div className="flex items-center gap-2">
+                              <button
+                                type="button"
+                                onClick={() => setEditingReviewId(null)}
+                                className="px-3 py-1.5 rounded-xl border border-rg-border bg-white text-xs font-bold"
+                              >
+                                Cancel
+                              </button>
+                              <button
+                                type="button"
+                                disabled={savingReview}
+                                onClick={async () => {
+                                  setSavingReview(true);
+                                  try {
+                                    const data = await callStoreOps('updateReview', {
+                                      id: r.id,
+                                      customer_name: editRevName,
+                                      rating: editRevRating,
+                                      comment: editRevComment,
+                                      photo_urls: editRevPhotos,
+                                      is_approved: editRevApproved,
+                                    });
+                                    setReviews((prev) =>
+                                      prev.map((x) => (x.id === r.id ? data.review : x))
+                                    );
+                                    setEditingReviewId(null);
+                                    setBannerMsg({
+                                      type: 'ok',
+                                      text: 'Customer review updated.',
+                                    });
+                                  } catch (err) {
+                                    setBannerMsg({
+                                      type: 'err',
+                                      text:
+                                        err instanceof Error
+                                          ? err.message
+                                          : 'Could not update review.',
+                                    });
+                                  } finally {
+                                    setSavingReview(false);
+                                  }
+                                }}
+                                className="inline-flex items-center gap-1 px-3.5 py-1.5 rounded-xl bg-rg-primary hover:bg-rg-primary-hover text-white text-xs font-bold disabled:opacity-60"
+                              >
+                                {savingReview && (
+                                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                )}
+                                <span>Save Review</span>
+                              </button>
+                            </div>
+                          </div>
+                        </div>
+                      ) : (
+                        <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
+                          <div className="space-y-1.5 min-w-0 flex-1">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="text-sm font-bold text-rg-rosewood">
+                                {r.customer_name}
+                              </span>
+                              <span className="inline-flex items-center gap-0.5 px-2 py-0.5 rounded-full bg-amber-50 border border-amber-200 text-amber-700 text-xs font-extrabold">
+                                {r.rating}★
+                              </span>
+                              {reviewProduct && (
+                                <span className="text-xs font-semibold text-rg-accent truncate max-w-xs">
+                                  {reviewProduct.name}
+                                </span>
+                              )}
+                            </div>
+                            <p className="text-xs sm:text-sm text-rg-muted-on-white">
+                              {r.comment}
+                            </p>
+                            {photos.length > 0 && (
+                              <div className="flex flex-wrap gap-2 pt-1">
+                                {photos.map((photoSrc, idx) => (
+                                  <a
+                                    key={`${r.id}-rp-${idx}`}
+                                    href={photoSrc}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="relative w-14 h-14 rounded-lg overflow-hidden border border-rg-border bg-white block hover:ring-2 hover:ring-rg-accent"
+                                  >
+                                    <Image
+                                      src={photoSrc}
+                                      alt={`Review photo ${idx + 1}`}
+                                      fill
+                                      sizes="56px"
+                                      className="object-cover"
+                                    />
+                                  </a>
+                                ))}
+                              </div>
+                            )}
+                          </div>
+                          <div className="flex flex-wrap items-center gap-2 shrink-0">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setEditingReviewId(r.id);
+                                setEditRevName(r.customer_name);
+                                setEditRevRating(Number(r.rating) || 5);
+                                setEditRevComment(r.comment);
+                                setEditRevPhotos(photos);
+                                setEditRevApproved(Boolean(r.is_approved));
+                              }}
+                              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-rg-tile hover:bg-rg-border text-rg-rosewood text-xs font-bold"
+                            >
+                              <Pencil className="w-3.5 h-3.5" />
+                              <span>Edit</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                const data = await callStoreOps('toggleReviewApproval', {
+                                  id: r.id,
+                                  is_approved: !r.is_approved,
+                                });
+                                setReviews((prev) =>
+                                  prev.map((x) => (x.id === r.id ? data.review : x))
+                                );
+                              }}
+                              className={`inline-flex items-center gap-1 px-3 py-1.5 rounded-xl text-xs font-bold ${
+                                r.is_approved
+                                  ? 'bg-emerald-50 text-emerald-700'
+                                  : 'bg-amber-50 text-amber-700'
+                              }`}
+                            >
+                              <Check className="w-3.5 h-3.5" />
+                              <span>{r.is_approved ? 'Visible' : 'Approve'}</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                if (!window.confirm('Delete this customer review permanently?')) {
+                                  return;
+                                }
+                                try {
+                                  await callStoreOps('deleteReview', { id: r.id });
+                                  setReviews((prev) => prev.filter((x) => x.id !== r.id));
+                                  setBannerMsg({ type: 'ok', text: 'Customer review deleted.' });
+                                } catch (err) {
+                                  setBannerMsg({
+                                    type: 'err',
+                                    text:
+                                      err instanceof Error
+                                        ? err.message
+                                        : 'Could not delete review.',
+                                  });
+                                }
+                              }}
+                              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-red-50 hover:bg-red-100 text-red-700 text-xs font-bold"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                              <span>Delete</span>
+                            </button>
+                          </div>
+                        </div>
+                      )}
                     </div>
                   );
                 })

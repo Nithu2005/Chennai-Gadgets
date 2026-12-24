@@ -51,9 +51,7 @@ export function CustomerOtpGate() {
   const [error, setError] = useState<string | null>(null);
   const [resendSeconds, setResendSeconds] = useState(0);
 
-  const isExcluded = EXCLUDED_PATH_PREFIXES.some((prefix) =>
-    pathname.startsWith(prefix)
-  );
+  const isHomeEntryPage = pathname === '/';
 
   useEffect(() => {
     const onOpenManual = () => {
@@ -66,8 +64,9 @@ export function CustomerOtpGate() {
     return () => window.removeEventListener('cg-open-otp-login', onOpenManual);
   }, []);
 
+  // Only show first-time customer login when entering the store home page (`/`)
   useEffect(() => {
-    if (isExcluded) return;
+    if (!isHomeEntryPage) return;
     let cancelled = false;
 
     try {
@@ -99,7 +98,7 @@ export function CustomerOtpGate() {
     return () => {
       cancelled = true;
     };
-  }, [isExcluded]);
+  }, [isHomeEntryPage]);
 
   useEffect(() => {
     if (resendSeconds <= 0) return;
@@ -107,7 +106,7 @@ export function CustomerOtpGate() {
     return () => window.clearTimeout(id);
   }, [resendSeconds]);
 
-  if (!open || isExcluded) return null;
+  if (!open) return null;
 
   const cleanPhone = phone.replace(/\D/g, '').slice(-10);
 
@@ -148,6 +147,14 @@ export function CustomerOtpGate() {
       const data = await res.json();
       if (!res.ok) {
         setError(data.error || 'Could not send OTP.');
+        return;
+      }
+      if (data.mode === 'direct_welcome') {
+        persistProfileLocally(cleanPhone, data.customer?.name || name.trim());
+        setStep('done');
+        window.setTimeout(() => {
+          setOpen(false);
+        }, 850);
         return;
       }
       setStep('otp');
@@ -317,7 +324,7 @@ export function CustomerOtpGate() {
               ) : (
                 <Smartphone className="w-4 h-4" />
               )}
-              <span>Get OTP</span>
+              <span>Continue / Get OTP</span>
             </button>
 
             <button

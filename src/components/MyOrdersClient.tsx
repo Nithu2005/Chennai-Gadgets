@@ -14,10 +14,11 @@ import {
   Printer,
   Search,
   ShoppingBag,
+  Star,
   Truck,
 } from 'lucide-react';
+import { ProductReviewFormBox } from '@/components/ProductReviewFormBox';
 import { StoreHeader } from '@/components/StoreHeader';
-import { openCustomerOtpLoginModal } from '@/components/CustomerOtpGate';
 import { WhatsAppIcon } from '@/components/StoreLogo';
 import { TrustFooter } from '@/components/TrustFooter';
 import { useStoreSettings } from '@/context/StoreSettingsContext';
@@ -98,6 +99,8 @@ export function MyOrdersClient({
   const [orders, setOrders] = useState<MyOrderView[]>([]);
   const [signedInEmail, setSignedInEmail] = useState<string | null>(null);
   const [signedInPhone, setSignedInPhone] = useState<string | null>(null);
+  const [activeReviewKey, setActiveReviewKey] = useState<string | null>(null);
+  const [reviewedProductIds, setReviewedProductIds] = useState<string[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -117,6 +120,14 @@ export function MyOrdersClient({
     if (typeof window !== 'undefined') {
       setSiteOrigin(window.location.origin);
       setIsMobileDevice(/Android|iPhone|iPad|iPod|Mobi/i.test(navigator.userAgent));
+      try {
+        const stored = JSON.parse(
+          window.localStorage.getItem('cg_reviewed_products_v1') || '[]'
+        ) as string[];
+        if (Array.isArray(stored)) setReviewedProductIds(stored);
+      } catch {
+        // Ignore
+      }
     }
   }, []);
 
@@ -233,23 +244,14 @@ export function MyOrdersClient({
             </h1>
             <p className="text-xs sm:text-sm text-rg-muted-on-white mt-0.5">
               {signedInPhone
-                ? `Signed in with +91 ${signedInPhone}${signedInEmail ? ` · ${signedInEmail}` : ''}`
+                ? `Showing orders for +91 ${signedInPhone}${signedInEmail ? ` · ${signedInEmail}` : ''} and this device.`
                 : signedInEmail
                   ? `Showing orders linked to ${signedInEmail} and this device.`
-                  : 'View your ordered products, delivery dates, invoices, and live status.'}
+                  : 'View your ordered products, delivery dates, invoices, and rate each product.'}
             </p>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            {!signedInPhone && (
-              <button
-                type="button"
-                onClick={openCustomerOtpLoginModal}
-                className="min-h-[40px] inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-rg-accent bg-rg-tile hover:bg-rg-border text-xs font-bold text-rg-accent transition-colors"
-              >
-                <span>Mobile OTP Sign In</span>
-              </button>
-            )}
             <button
               type="button"
               onClick={() => setShowFindForm((prev) => !prev)}
@@ -439,54 +441,107 @@ export function MyOrdersClient({
                     </div>
                   </div>
 
+                  {/* Delivered / Order Received Rating Prompt Banner */}
+                  {normStatus === 'delivered' && (
+                    <div className="rounded-xl border border-emerald-300 bg-emerald-50 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+                      <span className="inline-flex items-center gap-1.5 font-extrabold text-emerald-800">
+                        <CheckCircle2 className="w-4 h-4 text-emerald-700" />
+                        <span>Order Received! Give star rating &amp; upload product photos below.</span>
+                      </span>
+                    </div>
+                  )}
+
                   {/* Ordered Products List */}
                   <div className="space-y-2.5">
                     <p className="text-xs font-extrabold uppercase tracking-wide text-rg-muted-on-white">
                       Products Ordered ({items.reduce((s, i) => s + (i.quantity || 1), 0)})
                     </p>
                     <div className="divide-y divide-rg-border/60 rounded-xl border border-rg-border/70 bg-rg-blush/35 px-3">
-                      {items.map((item, idx) => (
-                        <div
-                          key={`${item.product_id}-${idx}`}
-                          className="py-2.5 flex items-center gap-3"
-                        >
-                          <div className="relative w-14 h-14 rounded-lg bg-white border border-rg-border/60 shrink-0 p-1 overflow-hidden">
-                            {item.image_url ? (
-                              <Image
-                                src={item.image_url}
-                                alt={item.name}
-                                fill
-                                sizes="56px"
-                                className="object-contain"
+                      {items.map((item, idx) => {
+                        const rowKey = `${ord.id}:${item.product_id}:${idx}`;
+                        const isReviewOpen = activeReviewKey === rowKey;
+                        const isReviewed = reviewedProductIds.includes(item.product_id);
+                        return (
+                          <div key={`${item.product_id}-${idx}`} className="py-2.5 space-y-2.5">
+                            <div className="flex items-center gap-3">
+                              <div className="relative w-14 h-14 rounded-lg bg-white border border-rg-border/60 shrink-0 p-1 overflow-hidden">
+                                {item.image_url ? (
+                                  <Image
+                                    src={item.image_url}
+                                    alt={item.name}
+                                    fill
+                                    sizes="56px"
+                                    className="object-contain"
+                                  />
+                                ) : (
+                                  <Package className="w-6 h-6 text-rg-muted m-auto" />
+                                )}
+                              </div>
+                              <div className="min-w-0 flex-1">
+                                <Link
+                                  href={`/product/${encodeURIComponent(item.product_id)}`}
+                                  className="text-xs sm:text-sm font-bold text-rg-rosewood hover:text-rg-accent line-clamp-2"
+                                >
+                                  {item.name}
+                                </Link>
+                                <p className="text-[11px] text-rg-muted-on-white mt-0.5">
+                                  Qty: <strong>{item.quantity}</strong> ×{' '}
+                                  {formatINR(item.price)}
+                                  {isOnline &&
+                                  typeof item.prepaid_price === 'number' &&
+                                  item.prepaid_price < item.price
+                                    ? ` (Prepaid ${formatINR(item.prepaid_price)} each)`
+                                    : ''}
+                                </p>
+                              </div>
+                              <div className="text-right shrink-0 space-y-1">
+                                <p className="text-xs sm:text-sm font-extrabold text-rg-rosewood">
+                                  {formatINR(item.price * item.quantity)}
+                                </p>
+                                {item.product_id && (
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      setActiveReviewKey(isReviewOpen ? null : rowKey)
+                                    }
+                                    className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-bold transition-colors ${
+                                      isReviewed
+                                        ? 'bg-emerald-100 text-emerald-800 border border-emerald-200'
+                                        : 'bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-300'
+                                    }`}
+                                  >
+                                    <Star className="w-3 h-3 fill-amber-400 text-amber-500" />
+                                    <span>
+                                      {isReviewed
+                                        ? 'Reviewed ✓'
+                                        : isReviewOpen
+                                          ? 'Close'
+                                          : 'Rate & Photo'}
+                                    </span>
+                                  </button>
+                                )}
+                              </div>
+                            </div>
+
+                            {isReviewOpen && item.product_id && (
+                              <ProductReviewFormBox
+                                productId={item.product_id}
+                                productName={item.name}
+                                defaultCustomerName={ord.customer_name}
+                                onSubmitted={() => {
+                                  setReviewedProductIds((prev) =>
+                                    prev.includes(item.product_id)
+                                      ? prev
+                                      : [...prev, item.product_id]
+                                  );
+                                  window.setTimeout(() => setActiveReviewKey(null), 1000);
+                                }}
+                                onCancel={() => setActiveReviewKey(null)}
                               />
-                            ) : (
-                              <Package className="w-6 h-6 text-rg-muted m-auto" />
                             )}
                           </div>
-                          <div className="min-w-0 flex-1">
-                            <Link
-                              href={`/product/${encodeURIComponent(item.product_id)}`}
-                              className="text-xs sm:text-sm font-bold text-rg-rosewood hover:text-rg-accent line-clamp-2"
-                            >
-                              {item.name}
-                            </Link>
-                            <p className="text-[11px] text-rg-muted-on-white mt-0.5">
-                              Qty: <strong>{item.quantity}</strong> ×{' '}
-                              {formatINR(item.price)}
-                              {isOnline &&
-                              typeof item.prepaid_price === 'number' &&
-                              item.prepaid_price < item.price
-                                ? ` (Prepaid ${formatINR(item.prepaid_price)} each)`
-                                : ''}
-                            </p>
-                          </div>
-                          <div className="text-right shrink-0">
-                            <p className="text-xs sm:text-sm font-extrabold text-rg-rosewood">
-                              {formatINR(item.price * item.quantity)}
-                            </p>
-                          </div>
-                        </div>
-                      ))}
+                        );
+                      })}
                     </div>
                   </div>
 

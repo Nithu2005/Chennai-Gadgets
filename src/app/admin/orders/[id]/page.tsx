@@ -14,7 +14,7 @@ export default async function AdminOrderDetailPage({
   searchParams,
 }: {
   params: { id: string };
-  searchParams?: { returnTo?: string | string[] };
+  searchParams?: { returnTo?: string | string[]; print?: string };
 }) {
   const owner = await getAuthenticatedOwner();
   if (!owner) {
@@ -54,6 +54,7 @@ export default async function AdminOrderDetailPage({
   ]);
 
   const backHref = sanitizeOrdersReturnUrl(searchParams?.returnTo);
+  const initialPrintMode = searchParams?.print === 'label' ? 'label' : 'all';
 
   return (
     <AdminOrderDetailClient
@@ -63,6 +64,7 @@ export default async function AdminOrderDetailPage({
       initialMessageLogs={couponSummary.messageLogs}
       initialUsedCoupon={(usedCouponRes?.data as Coupon | null) ?? null}
       backHref={backHref}
+      initialPrintMode={initialPrintMode}
     />
   );
 }

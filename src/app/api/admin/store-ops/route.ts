@@ -4,7 +4,9 @@ import { updateAdminOrderById } from '@/lib/orders/admin';
 import { revalidateStorefrontPages } from '@/lib/revalidate-store';
 import {
   deleteReviewStoragePhotos,
+  parseReviewPhotoUrls,
   recomputeProductRating,
+  serializeReviewPhotoUrls,
 } from '@/lib/reviews/photos';
 import { createServiceRoleClient } from '@/lib/supabase/server';
 
@@ -63,6 +65,78 @@ export async function POST(request: Request) {
 
         if (data?.product_id) {
           await recomputeProductRating(db, data.product_id);
+          revalidateStorefrontPages([data.product_id]);
+        }
+
+        return NextResponse.json({ review: data });
+      }
+
+      case 'updateReview': {
+        const service = createServiceRoleClient() ?? db;
+        const id = String(payload.id ?? '');
+        const customer_name =
+          typeof payload.customer_name === 'string'
+            ? payload.customer_name.trim()
+            : '';
+        const comment =
+          typeof payload.comment === 'string' ? payload.comment.trim() : '';
+        const rating = Number(payload.rating ?? 5);
+        const is_approved =
+          typeof payload.is_approved === 'boolean' ? payload.is_approved : true;
+
+        if (!id || customer_name.length < 2 || comment.length < 3) {
+          return NextResponse.json(
+            { error: 'Reviewer name and comment are required.' },
+            { status: 400 }
+          );
+        }
+        if (!Number.isFinite(rating) || rating < 1 || rating > 5) {
+          return NextResponse.json(
+            { error: 'Rating must be between 1 and 5.' },
+            { status: 400 }
+          );
+        }
+
+        const { data: existingReview } = await service
+          .from('reviews')
+          .select('id, product_id, photo_url')
+          .eq('id', id)
+          .maybeSingle();
+
+        const nextSerializedPhotos = serializeReviewPhotoUrls(
+          Array.isArray(payload.photo_urls)
+            ? payload.photo_urls
+            : payload.photo_url ?? existingReview?.photo_url ?? ''
+        );
+
+        const { data, error } = await service
+          .from('reviews')
+          .update({
+            customer_name,
+            rating: Math.round(rating),
+            comment,
+            photo_url: nextSerializedPhotos,
+            is_approved,
+          })
+          .eq('id', id)
+          .select('*')
+          .single();
+
+        if (error) {
+          return NextResponse.json({ error: error.message }, { status: 400 });
+        }
+
+        if (existingReview) {
+          const oldPhotos = parseReviewPhotoUrls(existingReview.photo_url);
+          const nextPhotos = new Set(parseReviewPhotoUrls(nextSerializedPhotos));
+          const removedPhotos = oldPhotos.filter((u) => !nextPhotos.has(u));
+          if (removedPhotos.length > 0) {
+            await deleteReviewStoragePhotos(service, removedPhotos);
+          }
+        }
+
+        if (data?.product_id) {
+          await recomputeProductRating(service, data.product_id);
           revalidateStorefrontPages([data.product_id]);
         }
 

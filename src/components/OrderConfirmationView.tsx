@@ -1,21 +1,22 @@
 import Image from 'next/image';
 import Link from 'next/link';
 import { cookies } from 'next/headers';
-import { CheckCircle2, MapPin, Package, PackageCheck, Search, Truck } from 'lucide-react';
+import { CheckCircle2, MapPin, Truck } from 'lucide-react';
 import { EarnedCouponCard } from '@/components/EarnedCouponCard';
+import { OrderInvoiceActions } from '@/components/OrderInvoiceActions';
 import { StoreHeader } from '@/components/StoreHeader';
-import { WhatsAppIcon } from '@/components/StoreLogo';
+import { StoreLogo } from '@/components/StoreLogo';
 import { TrustFooter } from '@/components/TrustFooter';
 import { getAuthenticatedOwner } from '@/lib/auth/owner';
 import { fetchOrderCouponSummary } from '@/lib/coupons/post-purchase';
 import { formatINR } from '@/lib/format';
-import { buildCustomerWhatsAppInvoiceHref } from '@/lib/orders/invoice-and-label';
 import {
   isOnlinePaymentMethod,
   normalizeOrderStatus,
   ORDER_STATUS_LABELS,
 } from '@/lib/pricing';
 import { verifyOrderReceiptToken } from '@/lib/razorpay';
+import { SITE_CONFIG } from '@/lib/siteConfig';
 import { fetchStoreSettings } from '@/lib/store-data';
 import { createServiceRoleClient } from '@/lib/supabase/server';
 import type { OrderItemSnapshot } from '@/types/store';
@@ -23,6 +24,24 @@ import type { OrderItemSnapshot } from '@/types/store';
 function maskPhone(phone: string): string {
   if (!phone || phone.length < 4) return '******';
   return `${phone.slice(0, 2)}******${phone.slice(-2)}`;
+}
+
+function formatInvoiceIST(iso: string): string {
+  try {
+    return (
+      new Intl.DateTimeFormat('en-IN', {
+        day: '2-digit',
+        month: 'short',
+        year: 'numeric',
+        hour: '2-digit',
+        minute: '2-digit',
+        hour12: true,
+        timeZone: 'Asia/Kolkata',
+      }).format(new Date(iso)) + ' IST'
+    );
+  } catch {
+    return iso;
+  }
 }
 
 export async function OrderConfirmationView({
@@ -102,12 +121,14 @@ export async function OrderConfirmationView({
   const items = Array.isArray(order?.items) ? order.items : [];
 
   return (
-    <div className="min-h-screen flex flex-col bg-rg-blush text-rg-rosewood">
-      <StoreHeader announcements={settings.announcements} />
+    <div className="min-h-screen flex flex-col bg-rg-blush text-rg-rosewood print:bg-white">
+      <div className="print:hidden">
+        <StoreHeader announcements={settings.announcements} />
+      </div>
 
-      <main className="flex-1 max-w-2xl w-full mx-auto px-4 py-8 sm:py-12">
-        <div className="rounded-2xl border border-emerald-200 bg-white p-6 sm:p-8 space-y-6 shadow-xs">
-          <div className="text-center space-y-3">
+      <main className="flex-1 max-w-2xl w-full mx-auto px-4 py-8 sm:py-12 print:p-0 print:max-w-none">
+        <div className="rounded-2xl border border-emerald-200 bg-white p-6 sm:p-8 space-y-6 shadow-xs print:border print:border-gray-300 print:shadow-none">
+          <div className="text-center space-y-3 print:hidden">
             <div className="w-16 h-16 rounded-full bg-emerald-100 text-emerald-700 flex items-center justify-center mx-auto">
               <CheckCircle2 className="w-9 h-9" />
             </div>
@@ -118,13 +139,38 @@ export async function OrderConfirmationView({
             </h1>
             <p className="text-sm text-rg-muted-on-white">
               Thank you{order?.customer_name ? `, ${order.customer_name}` : ''}! Your
-              order{' '}
+              invoice for order{' '}
               <span className="font-mono font-extrabold text-rg-rosewood">
                 {orderNumber}
               </span>{' '}
-              has been recorded.
+              has been generated below.
             </p>
           </div>
+
+          {/* Printable Retail Invoice Bill Header */}
+          {order && (
+            <div className="rounded-xl border border-rg-border bg-rg-blush/35 p-4 flex flex-wrap items-start justify-between gap-3 text-xs">
+              <div className="flex items-center gap-3">
+                <StoreLogo size="footer" priority={false} />
+                <div>
+                  <p className="font-extrabold uppercase tracking-wider text-rg-rosewood">
+                    {SITE_CONFIG.name} — Order Invoice
+                  </p>
+                  <p className="text-[11px] text-rg-muted-on-white max-w-xs">
+                    {SITE_CONFIG.address} · Ph: {SITE_CONFIG.phoneDisplay}
+                  </p>
+                </div>
+              </div>
+              <div className="text-left sm:text-right">
+                <p className="font-mono font-extrabold text-sm text-rg-rosewood">
+                  Invoice #{order.order_number}
+                </p>
+                <p className="text-[11px] text-rg-muted-on-white">
+                  {formatInvoiceIST(order.created_at)}
+                </p>
+              </div>
+            </div>
+          )}
 
           {order && (
             <>
@@ -308,44 +354,13 @@ export async function OrderConfirmationView({
             </>
           )}
 
-          <div className="flex flex-col sm:flex-row flex-wrap items-center justify-center gap-3 pt-2">
-            <Link
-              href="/my-orders"
-              className="w-full sm:w-auto min-h-[44px] inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl bg-rg-primary hover:bg-rg-primary-hover text-white text-sm font-bold"
-            >
-              <Package className="w-4 h-4" />
-              <span>View My Orders</span>
-            </Link>
-            {order && (
-              <a
-                href={buildCustomerWhatsAppInvoiceHref(order)}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="w-full sm:w-auto min-h-[44px] inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl bg-rg-wa hover:bg-rg-wa-hover text-white text-sm font-bold"
-              >
-                <WhatsAppIcon className="w-4 h-4" />
-                <span>Invoice on WhatsApp</span>
-              </a>
-            )}
-            <Link
-              href={`/track-order?order=${encodeURIComponent(orderNumber)}`}
-              className="w-full sm:w-auto min-h-[44px] inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl border border-rg-border bg-rg-tile hover:bg-rg-border text-rg-rosewood text-sm font-bold"
-            >
-              <Search className="w-4 h-4" />
-              <span>Track Order</span>
-            </Link>
-            <Link
-              href="/shop"
-              className="w-full sm:w-auto min-h-[44px] inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl border border-rg-border bg-white hover:bg-rg-tile text-rg-rosewood text-sm font-bold"
-            >
-              <PackageCheck className="w-4 h-4" />
-              <span>Continue Shopping</span>
-            </Link>
-          </div>
+          <OrderInvoiceActions orderNumber={orderNumber} order={order} />
         </div>
       </main>
 
-      <TrustFooter settings={settings} />
+      <div className="print:hidden">
+        <TrustFooter settings={settings} />
+      </div>
     </div>
   );
 }

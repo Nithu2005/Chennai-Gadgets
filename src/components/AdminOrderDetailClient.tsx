@@ -81,6 +81,7 @@ export function AdminOrderDetailClient({
   initialMessageLogs = [],
   initialUsedCoupon = null,
   backHref = '/admin/orders',
+  initialPrintMode = 'all',
 }: {
   initialOrder: OrderRecord;
   initialEvents: OrderEventRecord[];
@@ -88,6 +89,7 @@ export function AdminOrderDetailClient({
   initialMessageLogs?: MessageLogRecord[];
   initialUsedCoupon?: Coupon | null;
   backHref?: string;
+  initialPrintMode?: 'all' | 'label';
 }) {
   const router = useRouter();
   const alerts = useAdminLiveAlerts();
@@ -107,7 +109,14 @@ export function AdminOrderDetailClient({
   const [copiedAddr, setCopiedAddr] = useState(false);
   const [copiedLabel, setCopiedLabel] = useState(false);
   const [copiedTracking, setCopiedTracking] = useState(false);
-  const [printMode, setPrintMode] = useState<'all' | 'label'>('all');
+  const [printMode, setPrintMode] = useState<'all' | 'label'>(initialPrintMode);
+
+  useEffect(() => {
+    if (initialPrintMode === 'label') {
+      const id = window.setTimeout(() => window.print(), 250);
+      return () => window.clearTimeout(id);
+    }
+  }, [initialPrintMode]);
   const [savedToast, setSavedToast] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<{
     type: 'ok' | 'err';
@@ -403,8 +412,16 @@ export function AdminOrderDetailClient({
           {/* Left 7 cols: Customer, Items, Timeline */}
           <div className="lg:col-span-7 space-y-5">
             {/* Customer & Address */}
-            <section className="rounded-2xl bg-white border border-rg-border p-4 sm:p-5 space-y-3">
-              <div className="flex items-center justify-between gap-2">
+            <section
+              className={`rounded-2xl bg-white border border-rg-border p-4 sm:p-5 space-y-3 ${
+                printMode === 'label' ? 'print:border-0 print:p-0 print:bg-transparent' : ''
+              }`}
+            >
+              <div
+                className={`flex items-center justify-between gap-2 ${
+                  printMode === 'label' ? 'print:hidden' : ''
+                }`}
+              >
                 <h2 className="font-heading text-base font-bold text-rg-rosewood inline-flex items-center gap-1.5">
                   <MapPin className="w-4 h-4 text-rg-accent" />
                   <span>Customer &amp; Delivery Address</span>
@@ -428,7 +445,11 @@ export function AdminOrderDetailClient({
                 </button>
               </div>
 
-              <div className="text-xs sm:text-sm space-y-1">
+              <div
+                className={`text-xs sm:text-sm space-y-1 ${
+                  printMode === 'label' ? 'print:hidden' : ''
+                }`}
+              >
                 <p className="font-extrabold text-rg-rosewood">{order.customer_name}</p>
                 <p className="text-rg-muted-on-white">
                   {order.shipping_address}, {order.city}, {order.state} -{' '}
