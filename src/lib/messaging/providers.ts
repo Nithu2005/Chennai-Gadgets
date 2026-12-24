@@ -285,6 +285,40 @@ export async function sendOtpSms(params: {
     return { ok: false, error: 'Invalid 10-digit Indian mobile number.' };
   }
 
+  // 0) 2Factor.in Indian SMS OTP (https://2factor.in — easy API-key OTP delivery)
+  const twoFactorKey = process.env.TWOFACTOR_API_KEY?.trim() || '';
+  if (twoFactorKey) {
+    try {
+      const tpl = process.env.TWOFACTOR_OTP_TEMPLATE?.trim() || '';
+      const url = tpl
+        ? `https://2factor.in/API/V1/${encodeURIComponent(twoFactorKey)}/SMS/+91${tenDigits}/${encodeURIComponent(params.otp)}/${encodeURIComponent(tpl)}`
+        : `https://2factor.in/API/V1/${encodeURIComponent(twoFactorKey)}/SMS/+91${tenDigits}/${encodeURIComponent(params.otp)}`;
+      const res = await fetch(url, { method: 'GET' });
+      const data = (await res.json().catch(() => ({}))) as {
+        Status?: string;
+        Details?: string;
+      };
+      if (!res.ok || String(data.Status || '').toLowerCase() !== 'success') {
+        return {
+          ok: false,
+          channel: '2factor',
+          error: data.Details || `2Factor HTTP ${res.status}`,
+        };
+      }
+      return {
+        ok: true,
+        channel: '2factor',
+        providerMessageId: data.Details || '',
+      };
+    } catch (err) {
+      return {
+        ok: false,
+        channel: '2factor',
+        error: err instanceof Error ? err.message : '2Factor network error',
+      };
+    }
+  }
+
   // 1) Fast2SMS (dedicated FAST2SMS_API_KEY or SMS_PROVIDER=fast2sms)
   const fast2smsKey =
     process.env.FAST2SMS_API_KEY?.trim() ||

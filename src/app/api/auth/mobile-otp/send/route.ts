@@ -2,13 +2,10 @@ import crypto from 'crypto';
 import { NextResponse } from 'next/server';
 import {
   CUSTOMER_OTP_CHALLENGE_COOKIE,
-  CUSTOMER_SESSION_COOKIE,
-  createCustomerSessionToken,
   createOtpChallengeToken,
 } from '@/lib/auth/customer-otp';
 import { sendOtpSms } from '@/lib/messaging/providers';
 import { enforceKeyedRateLimit, extractClientIp } from '@/lib/orders/server';
-import { createServiceRoleClient } from '@/lib/supabase/server';
 
 export async function POST(request: Request) {
   let body: { phone?: unknown; name?: unknown };
@@ -51,66 +48,18 @@ export async function POST(request: Request) {
     request.url.startsWith('https://');
 
   const smsRes = await sendOtpSms({ phone, name, otp });
-
-  // When SMS gateway credentials aren't active yet, smoothly welcome the customer
-  // with a verified mobile session (no ugly config error screen on website entry).
-  if (!smsRes.ok && smsRes.unconfigured) {
-    const service = createServiceRoleClient();
-    if (service) {
-      try {
-        const { data: existing } = await service
-          .from('customers')
-          .select('id, name')
-          .eq('phone', phone)
-          .maybeSingle();
-
-        if (existing) {
-          if (name && !existing.name) {
-            await service
-              .from('customers')
-              .update({ name })
-              .eq('id', existing.id);
-          }
-        } else {
-          await service.from('customers').insert({
-            phone,
-            name: name || 'Store Visitor',
-            source: 'welcome_login',
-          });
-        }
-      } catch {
-        // Non-fatal
-      }
-    }
-
-    const sessionToken = createCustomerSessionToken({ phone, name });
-    const res = NextResponse.json({
-      ok: true,
-      mode: 'direct_welcome',
-      phone,
-      customer: { phone, name },
-      message: `Welcome! Signed in with +91 ${phone}.`,
-    });
-    res.cookies.set(CUSTOMER_SESSION_COOKIE, sessionToken, {
-      httpOnly: true,
-      sameSite: 'lax',
-      secure: isHttps,
-      path: '/',
-      maxAge: 30 * 24 * 60 * 60,
-    });
-    return res;
-  }
-
   if (!smsRes.ok) {
     return NextResponse.json(
       {
         ok: false,
-        code: 'OTP_DELIVERY_FAILED',
-        error:
-          smsRes.error ||
-          'Unable to send OTP right now. Please try again or continue as guest.',
+        code: smsRes.unconfigured
+          ? 'OTP_GATEWAY_NOT_CONFIGURED'
+          : 'OTP_DELIVERY_FAILED',
+        error: smsRes.unconfigured
+          ? 'Live SMS OTP is not connected yet. Store owner needs to add TWOFACTOR_API_KEY or FAST2SMS_API_KEY in Vercel.'
+          : smsRes.error || 'Unable to send OTP right now. Please try again.',
       },
-      { status: 502 }
+      { status: smsRes.unconfigured ? 503 : 502 }
     );
   }
 

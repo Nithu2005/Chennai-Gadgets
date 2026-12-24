@@ -1,11 +1,9 @@
 import Image from 'next/image';
-import Link from 'next/link';
 import { cookies } from 'next/headers';
 import { CheckCircle2, MapPin, Truck } from 'lucide-react';
 import { EarnedCouponCard } from '@/components/EarnedCouponCard';
 import { OrderInvoiceActions } from '@/components/OrderInvoiceActions';
 import { StoreHeader } from '@/components/StoreHeader';
-import { StoreLogo } from '@/components/StoreLogo';
 import { TrustFooter } from '@/components/TrustFooter';
 import { getAuthenticatedOwner } from '@/lib/auth/owner';
 import { fetchOrderCouponSummary } from '@/lib/coupons/post-purchase';
@@ -126,18 +124,18 @@ export async function OrderConfirmationView({
         <StoreHeader announcements={settings.announcements} />
       </div>
 
-      <main className="flex-1 max-w-2xl w-full mx-auto px-4 py-8 sm:py-12 print:p-0 print:max-w-none">
-        <div className="rounded-2xl border border-emerald-200 bg-white p-6 sm:p-8 space-y-6 shadow-xs print:border print:border-gray-300 print:shadow-none">
-          <div className="text-center space-y-3 print:hidden">
-            <div className="w-16 h-16 rounded-full bg-emerald-100 text-emerald-700 flex items-center justify-center mx-auto">
-              <CheckCircle2 className="w-9 h-9" />
+      <main className="flex-1 max-w-2xl w-full mx-auto px-3 py-5 sm:px-6 sm:py-10 print:p-0 print:max-w-none">
+        <div className="rounded-2xl border border-emerald-200 bg-white p-4 sm:p-7 space-y-4 sm:space-y-5 shadow-xs print:border print:border-gray-300 print:shadow-none">
+          <div className="text-center space-y-2.5 print:hidden">
+            <div className="w-14 h-14 sm:w-16 sm:h-16 rounded-full bg-emerald-100 text-emerald-700 flex items-center justify-center mx-auto">
+              <CheckCircle2 className="w-8 h-8 sm:w-9 sm:h-9" />
             </div>
             <h1 className="font-heading text-2xl sm:text-3xl font-extrabold text-rg-rosewood">
               {order?.payment_status === 'failed'
                 ? 'Payment Incomplete'
                 : 'Order Confirmed!'}
             </h1>
-            <p className="text-sm text-rg-muted-on-white">
+            <p className="text-xs sm:text-sm text-rg-muted-on-white leading-relaxed">
               Thank you{order?.customer_name ? `, ${order.customer_name}` : ''}! Your
               invoice for order{' '}
               <span className="font-mono font-extrabold text-rg-rosewood">
@@ -148,52 +146,68 @@ export async function OrderConfirmationView({
           </div>
 
           {/* Printable Retail Invoice Bill Header */}
-          {order && (
-            <div className="space-y-3">
-              <div className="rounded-xl border border-emerald-300 bg-emerald-50 px-4 py-2.5 text-xs font-bold text-emerald-800 flex flex-wrap items-center justify-between gap-2 print:hidden">
-                <span>
-                  ✓ Invoice Bill Generated for{' '}
-                  <span className="font-mono">
-                    +91{' '}
-                    {canViewFullAddress
-                      ? order.customer_phone.replace(/\D/g, '').slice(-10)
-                      : maskPhone(order.customer_phone)}
+          {order && (() => {
+            const tenDigitPhone = order.customer_phone.replace(/\D/g, '').slice(-10);
+            const displayPhone = canViewFullAddress
+              ? tenDigitPhone
+              : maskPhone(order.customer_phone);
+            return (
+              <div className="space-y-3">
+                <div className="rounded-xl border border-emerald-300 bg-emerald-50 px-3.5 py-2.5 text-xs font-bold text-emerald-800 flex flex-wrap items-center justify-between gap-1.5 print:hidden">
+                  <span className="leading-snug">
+                    {`✓ Invoice Bill Generated for +91 ${displayPhone}`}
                   </span>
-                </span>
-                <span>Save or Print below</span>
-              </div>
+                  <span className="text-[11px] text-emerald-700 font-semibold">
+                    Save or Print below
+                  </span>
+                </div>
 
-              <div className="rounded-xl border border-rg-border bg-rg-blush/35 p-4 flex flex-wrap items-start justify-between gap-3 text-xs">
-                <div className="flex items-center gap-3">
-                  <StoreLogo size="footer" priority={false} />
-                  <div>
-                    <p className="font-extrabold uppercase tracking-wider text-rg-rosewood">
-                      {SITE_CONFIG.name} — Order Invoice
-                    </p>
-                    <p className="text-[11px] text-rg-muted-on-white max-w-xs">
-                      {SITE_CONFIG.address} · Ph: {SITE_CONFIG.phoneDisplay}
-                    </p>
+                <div className="rounded-xl border border-rg-border bg-rg-blush/35 p-3.5 sm:p-4 space-y-3 text-xs">
+                  <div className="flex items-start gap-3">
+                    <div className="relative w-12 h-12 rounded-full bg-white border border-rg-border shrink-0 overflow-hidden p-0.5">
+                      <Image
+                        src={SITE_CONFIG.logo.icon192}
+                        alt={`${SITE_CONFIG.name} logo`}
+                        fill
+                        sizes="48px"
+                        className="object-contain rounded-full"
+                      />
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center justify-between gap-1.5">
+                        <p className="font-heading text-sm sm:text-base font-extrabold text-rg-rosewood leading-tight">
+                          {SITE_CONFIG.name}
+                        </p>
+                        <span className="px-2 py-0.5 rounded-full bg-rg-tile border border-rg-border text-[10px] font-extrabold uppercase tracking-wider text-rg-accent">
+                          Order Invoice
+                        </span>
+                      </div>
+                      <p className="text-[11px] text-rg-muted-on-white leading-snug mt-1">
+                        {SITE_CONFIG.address} · Ph: {SITE_CONFIG.phoneDisplay}
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="pt-2.5 border-t border-rg-border/80 flex flex-wrap items-center justify-between gap-2 text-xs">
+                    <span className="font-mono font-extrabold text-rg-rosewood">
+                      Invoice #{order.order_number}
+                    </span>
+                    <span className="text-[11px] font-medium text-rg-muted-on-white">
+                      {formatInvoiceIST(order.created_at)}
+                    </span>
                   </div>
                 </div>
-                <div className="text-left sm:text-right">
-                  <p className="font-mono font-extrabold text-sm text-rg-rosewood">
-                    Invoice #{order.order_number}
-                  </p>
-                  <p className="text-[11px] text-rg-muted-on-white">
-                    {formatInvoiceIST(order.created_at)}
-                  </p>
-                </div>
               </div>
-            </div>
-          )}
+            );
+          })()}
 
           {order && (
             <>
-              <div className="rounded-xl bg-rg-blush/60 border border-rg-border p-4 text-xs sm:text-sm space-y-2">
-                <div className="flex justify-between items-center">
-                  <span className="text-rg-muted-on-white">Payment Summary</span>
+              <div className="rounded-xl bg-rg-blush/60 border border-rg-border p-3.5 sm:p-4 text-xs sm:text-sm space-y-2.5">
+                <div className="flex items-start justify-between gap-3">
+                  <span className="text-rg-muted-on-white shrink-0">Payment Summary</span>
                   <span
-                    className={`font-extrabold ${
+                    className={`font-extrabold text-right leading-snug ${
                       order.payment_status === 'paid' ||
                       order.payment_status === 'cod_collected'
                         ? 'text-emerald-700'
@@ -212,27 +226,27 @@ export async function OrderConfirmationView({
                   </span>
                 </div>
 
-                <div className="flex justify-between items-center">
-                  <span className="text-rg-muted-on-white">Order Status</span>
-                  <span className="font-bold text-rg-rosewood">{statusLabel}</span>
+                <div className="flex items-center justify-between gap-3">
+                  <span className="text-rg-muted-on-white shrink-0">Order Status</span>
+                  <span className="font-bold text-rg-rosewood text-right">{statusLabel}</span>
                 </div>
 
                 {order.estimated_delivery_date && (
-                  <div className="flex justify-between items-center">
-                    <span className="inline-flex items-center gap-1 text-rg-muted-on-white">
-                      <Truck className="w-3.5 h-3.5" />
+                  <div className="flex items-start justify-between gap-3">
+                    <span className="inline-flex items-center gap-1 text-rg-muted-on-white shrink-0">
+                      <Truck className="w-3.5 h-3.5 shrink-0" />
                       <span>Estimated Delivery</span>
                     </span>
-                    <span className="font-bold text-emerald-700">
+                    <span className="font-bold text-emerald-700 text-right leading-snug">
                       {order.estimated_delivery_date}
                     </span>
                   </div>
                 )}
 
                 {order.tracking_number && (
-                  <div className="flex justify-between items-center">
-                    <span className="text-rg-muted-on-white">Tracking ID</span>
-                    <span className="font-mono font-bold text-rg-rosewood">
+                  <div className="flex items-center justify-between gap-3">
+                    <span className="text-rg-muted-on-white shrink-0">Tracking ID</span>
+                    <span className="font-mono font-bold text-rg-rosewood text-right break-all">
                       {order.tracking_number}
                     </span>
                   </div>
@@ -240,23 +254,23 @@ export async function OrderConfirmationView({
               </div>
 
               {/* Delivery Address */}
-              <div className="rounded-xl border border-rg-border p-4 text-xs sm:text-sm space-y-1">
+              <div className="rounded-xl border border-rg-border p-3.5 sm:p-4 text-xs sm:text-sm space-y-1">
                 <p className="inline-flex items-center gap-1.5 font-bold text-rg-rosewood">
-                  <MapPin className="w-4 h-4 text-rg-accent" />
+                  <MapPin className="w-4 h-4 text-rg-accent shrink-0" />
                   <span>Delivery Destination</span>
                 </p>
                 {canViewFullAddress ? (
                   <>
                     <p className="text-rg-rosewood font-semibold">
-                      {order.customer_name} · {order.customer_phone}
+                      {order.customer_name} · +91 {order.customer_phone.replace(/\D/g, '').slice(-10)}
                     </p>
-                    <p className="text-rg-muted-on-white">
+                    <p className="text-rg-muted-on-white leading-relaxed">
                       {order.shipping_address}, {order.city}, {order.state} -{' '}
                       {order.pincode}
                     </p>
                   </>
                 ) : (
-                  <p className="text-rg-muted-on-white">
+                  <p className="text-rg-muted-on-white leading-relaxed">
                     {order.customer_name} ({maskPhone(order.customer_phone)}) ·{' '}
                     {order.city}, {order.state} - {order.pincode}
                   </p>
@@ -265,7 +279,7 @@ export async function OrderConfirmationView({
 
               {/* Items Ordered */}
               {items.length > 0 && (
-                <div className="rounded-xl border border-rg-border p-4 space-y-3">
+                <div className="rounded-xl border border-rg-border p-3.5 sm:p-4 space-y-3">
                   <p className="text-xs font-extrabold uppercase tracking-wide text-rg-rosewood">
                     Items Ordered ({items.length})
                   </p>
@@ -285,14 +299,14 @@ export async function OrderConfirmationView({
                           />
                         </div>
                         <div className="min-w-0 flex-1">
-                          <p className="font-bold text-rg-rosewood truncate">
+                          <p className="font-bold text-rg-rosewood line-clamp-2 leading-snug">
                             {item.name}
                           </p>
-                          <p className="text-[11px] text-rg-muted-on-white">
+                          <p className="text-[11px] text-rg-muted-on-white mt-0.5">
                             Qty: {item.quantity} × {formatINR(item.price)}
                           </p>
                         </div>
-                        <span className="font-bold text-rg-rosewood shrink-0">
+                        <span className="font-bold text-rg-rosewood shrink-0 tabular-nums">
                           {formatINR(item.price * item.quantity)}
                         </span>
                       </div>

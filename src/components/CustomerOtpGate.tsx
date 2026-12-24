@@ -9,30 +9,11 @@ import {
   ShieldCheck,
   Smartphone,
   User,
-  X,
 } from 'lucide-react';
 import { StoreLogo } from '@/components/StoreLogo';
 
 const LOGIN_DONE_KEY = 'cg_customer_login_done_v1';
 const CHECKOUT_PROFILE_KEY = 'cg_checkout_profile_v1';
-
-const EXCLUDED_PATH_PREFIXES = [
-  '/admin',
-  '/checkout',
-  '/order/',
-  '/order-confirmation/',
-  '/about',
-  '/contact',
-  '/privacy-policy',
-  '/terms-and-conditions',
-  '/refund-and-return-policy',
-  '/refund-policy',
-  '/return-policy',
-  '/shipping-policy',
-  '/cancellation-policy',
-  '/faq',
-  '/policies/',
-];
 
 export function openCustomerOtpLoginModal() {
   if (typeof window !== 'undefined') {
@@ -71,7 +52,7 @@ export function CustomerOtpGate() {
 
     try {
       const doneState = window.localStorage.getItem(LOGIN_DONE_KEY);
-      if (doneState) return;
+      if (doneState === 'verified') return;
     } catch {
       return;
     }
@@ -149,14 +130,6 @@ export function CustomerOtpGate() {
         setError(data.error || 'Could not send OTP.');
         return;
       }
-      if (data.mode === 'direct_welcome') {
-        persistProfileLocally(cleanPhone, data.customer?.name || name.trim());
-        setStep('done');
-        window.setTimeout(() => {
-          setOpen(false);
-        }, 850);
-        return;
-      }
       setStep('otp');
       setResendSeconds(30);
     } catch {
@@ -203,32 +176,14 @@ export function CustomerOtpGate() {
     }
   };
 
-  const handleSkipGuest = () => {
-    try {
-      window.localStorage.setItem(LOGIN_DONE_KEY, 'skipped');
-    } catch {
-      // Ignore
-    }
-    setOpen(false);
-  };
-
   return (
     <div
       role="dialog"
       aria-modal="true"
       aria-label="Customer Mobile OTP Sign In"
-      className="fixed inset-0 z-[70] flex items-center justify-center p-4 bg-rg-rosewood/55 backdrop-blur-xs"
+      className="fixed inset-0 z-[70] flex items-center justify-center p-4 bg-rg-rosewood/70 backdrop-blur-sm"
     >
       <div className="relative w-full max-w-sm rounded-3xl border border-rg-border bg-white p-6 shadow-2xl space-y-4 text-rg-rosewood">
-        <button
-          type="button"
-          onClick={handleSkipGuest}
-          aria-label="Close login modal"
-          className="absolute top-3.5 right-3.5 p-2 rounded-full text-rg-muted-on-white hover:bg-rg-tile transition-colors"
-        >
-          <X className="w-4 h-4" />
-        </button>
-
         <div className="flex flex-col items-center text-center space-y-2 pt-1">
           <div className="rounded-2xl bg-rg-blush border border-rg-border p-2 shadow-xs">
             <StoreLogo size="footer" priority={false} />
@@ -324,15 +279,7 @@ export function CustomerOtpGate() {
               ) : (
                 <Smartphone className="w-4 h-4" />
               )}
-              <span>Continue / Get OTP</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={handleSkipGuest}
-              className="w-full text-center text-xs font-semibold text-rg-muted-on-white hover:text-rg-accent py-1"
-            >
-              Continue as Guest →
+              <span>Send OTP</span>
             </button>
           </form>
         ) : (
