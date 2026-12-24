@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import {
   buildCustomerWhatsAppInvoiceHref,
+  buildStandaloneInvoiceHtml,
   formatCustomerWhatsAppInvoiceText,
   formatSellerShippingLabelText,
 } from '@/lib/orders/invoice-and-label';
+import { sendAutomaticCustomerSmsConfirmation } from '@/lib/messaging/providers';
 import { isEmailDeliveryConfigured } from '@/lib/email';
 import type { OrderRecord } from '@/types/store';
 
@@ -131,5 +133,20 @@ describe('Customer WhatsApp Invoice & Seller Shipping Label', () => {
     else delete process.env.SMTP_PASS;
     if (prevResend !== undefined) process.env.RESEND_API_KEY = prevResend;
     else delete process.env.RESEND_API_KEY;
+  });
+
+  it('builds standalone downloadable invoice HTML with customer ordered phone & totals', () => {
+    const html = buildStandaloneInvoiceHtml(SAMPLE_ORDER);
+    expect(html).toContain('RETAIL INVOICE');
+    expect(html).toContain('CG-10025');
+    expect(html).toContain('+91 9876543210');
+    expect(html).toContain('Luxury Rose Gold Watch');
+    expect(html).toContain('₹1,200');
+  });
+
+  it('skips SMS order confirmation gracefully when no SMS provider keys exist', async () => {
+    const res = await sendAutomaticCustomerSmsConfirmation(SAMPLE_ORDER);
+    expect(res.ok).toBe(false);
+    expect(res.skipped).toBe(true);
   });
 });

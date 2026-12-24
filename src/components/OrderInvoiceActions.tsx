@@ -2,10 +2,11 @@
 
 import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
-import { Package, PackageCheck, Printer, Search, Star } from 'lucide-react';
+import { Download, Package, PackageCheck, Printer, Search, Star } from 'lucide-react';
 import { WhatsAppIcon } from '@/components/StoreLogo';
 import {
   buildCustomerWhatsAppInvoiceHref,
+  buildStandaloneInvoiceHtml,
   type OrderInvoiceInput,
 } from '@/lib/orders/invoice-and-label';
 
@@ -35,16 +36,40 @@ export function OrderInvoiceActions({
       })
     : '';
 
+  const handleDownloadInvoice = () => {
+    if (!order) return;
+    const html = buildStandaloneInvoiceHtml(order);
+    const blob = new Blob([html], { type: 'text/html;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `Chennai-Gadgets-Invoice-${order.order_number}.html`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  };
+
   return (
     <div className="flex flex-col sm:flex-row flex-wrap items-center justify-center gap-2.5 pt-2 print:hidden">
       {order && (
         <button
           type="button"
-          onClick={() => window.print()}
+          onClick={handleDownloadInvoice}
           className="w-full sm:w-auto min-h-[44px] inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-rg-rosewood hover:bg-rg-primary-hover text-white text-sm font-bold shadow-xs"
         >
+          <Download className="w-4 h-4" />
+          <span>Download Invoice Bill</span>
+        </button>
+      )}
+      {order && (
+        <button
+          type="button"
+          onClick={() => window.print()}
+          className="w-full sm:w-auto min-h-[44px] inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl border border-rg-border bg-white hover:bg-rg-tile text-rg-rosewood text-sm font-bold"
+        >
           <Printer className="w-4 h-4" />
-          <span>Print / Save Invoice Bill</span>
+          <span>Print / PDF</span>
         </button>
       )}
       {order && (
@@ -55,7 +80,7 @@ export function OrderInvoiceActions({
           className="w-full sm:w-auto min-h-[44px] inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-rg-wa hover:bg-rg-wa-hover text-white text-sm font-bold"
         >
           <WhatsAppIcon className="w-4 h-4" />
-          <span>Send Invoice on WhatsApp</span>
+          <span>Invoice on WhatsApp</span>
         </a>
       )}
       <Link

@@ -149,25 +149,40 @@ export async function OrderConfirmationView({
 
           {/* Printable Retail Invoice Bill Header */}
           {order && (
-            <div className="rounded-xl border border-rg-border bg-rg-blush/35 p-4 flex flex-wrap items-start justify-between gap-3 text-xs">
-              <div className="flex items-center gap-3">
-                <StoreLogo size="footer" priority={false} />
-                <div>
-                  <p className="font-extrabold uppercase tracking-wider text-rg-rosewood">
-                    {SITE_CONFIG.name} — Order Invoice
+            <div className="space-y-3">
+              <div className="rounded-xl border border-emerald-300 bg-emerald-50 px-4 py-2.5 text-xs font-bold text-emerald-800 flex flex-wrap items-center justify-between gap-2 print:hidden">
+                <span>
+                  ✓ Invoice Bill Generated for{' '}
+                  <span className="font-mono">
+                    +91{' '}
+                    {canViewFullAddress
+                      ? order.customer_phone.replace(/\D/g, '').slice(-10)
+                      : maskPhone(order.customer_phone)}
+                  </span>
+                </span>
+                <span>Save or Print below</span>
+              </div>
+
+              <div className="rounded-xl border border-rg-border bg-rg-blush/35 p-4 flex flex-wrap items-start justify-between gap-3 text-xs">
+                <div className="flex items-center gap-3">
+                  <StoreLogo size="footer" priority={false} />
+                  <div>
+                    <p className="font-extrabold uppercase tracking-wider text-rg-rosewood">
+                      {SITE_CONFIG.name} — Order Invoice
+                    </p>
+                    <p className="text-[11px] text-rg-muted-on-white max-w-xs">
+                      {SITE_CONFIG.address} · Ph: {SITE_CONFIG.phoneDisplay}
+                    </p>
+                  </div>
+                </div>
+                <div className="text-left sm:text-right">
+                  <p className="font-mono font-extrabold text-sm text-rg-rosewood">
+                    Invoice #{order.order_number}
                   </p>
-                  <p className="text-[11px] text-rg-muted-on-white max-w-xs">
-                    {SITE_CONFIG.address} · Ph: {SITE_CONFIG.phoneDisplay}
+                  <p className="text-[11px] text-rg-muted-on-white">
+                    {formatInvoiceIST(order.created_at)}
                   </p>
                 </div>
-              </div>
-              <div className="text-left sm:text-right">
-                <p className="font-mono font-extrabold text-sm text-rg-rosewood">
-                  Invoice #{order.order_number}
-                </p>
-                <p className="text-[11px] text-rg-muted-on-white">
-                  {formatInvoiceIST(order.created_at)}
-                </p>
               </div>
             </div>
           )}

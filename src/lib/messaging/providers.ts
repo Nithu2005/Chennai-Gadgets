@@ -673,3 +673,129 @@ export async function sendAutomaticCustomerWhatsAppInvoice(
       'Automatic WhatsApp invoice requires WHATSAPP_PHONE_NUMBER_ID + WHATSAPP_ACCESS_TOKEN or TWILIO_WHATSAPP_FROM credentials.',
   };
 }
+
+/**
+ * Automatically sends an SMS order + invoice confirmation to the customer's ordered mobile number
+ * when Fast2SMS, MSG91, or Twilio SMS credentials are configured.
+ */
+export async function sendAutomaticCustomerSmsConfirmation(
+  order: OrderInvoiceInput
+): Promise<MessagingSendResult> {
+  const tenDigits = String(order.customer_phone || '')
+    .replace(/\D/g, '')
+    .slice(-10);
+  if (!/^[6-9][0-9]{9}$/.test(tenDigits)) {
+    return { ok: false, skipped: true, error: 'invalid_customer_phone' };
+  }
+
+  const totalAmount = order.total_amount ?? order.total ?? 0;
+  const isOnline = isOnlinePaymentMethod(order.payment_method);
+  const invoiceUrl = `${SITE_CONFIG.siteUrl}/order/${encodeURIComponent(order.order_number)}`;
+  const bodyText = `Chennai Gadgets: Order ${order.order_number} confirmed (${isOnline ? 'Paid' : 'COD'} ${formatINR(totalAmount)}). Invoice & track: ${invoiceUrl}`;
+
+  const twilioSid = process.env.TWILIO_ACCOUNT_SID?.trim() || '';
+  const twilioToken = process.env.TWILIO_AUTH_TOKEN?.trim() || '';
+  const twilioSmsFrom = process.env.TWILIO_FROM_NUMBER?.trim() || '';
+  if (twilioSid && twilioToken && twilioSmsFrom) {
+    try {
+      const auth = Buffer.from(`${twilioSid}:${twilioToken}`).toString('base64');
+      const form = new URLSearchParams({
+        To: `+91${tenDigits}`,
+        From: twilioSmsFrom,
+        Body: bodyText,
+      });
+      const res = await fetch(
+        `https://api.twilio.com/2010-04-01/Accounts/${encodeURIComponent(twilioSid)}/Messages.json`,
+        {
+          method: 'POST',
+          headers: {
+            Authorization: `Basic ${auth}`,
+            'Content-Type': 'application/x-www-form-urlencoded',
+          },
+          body: form.toString(),
+        }
+      );
+      const data = (await res.json().catch(() => ({}))) as {
+        sid?: string;
+        message?: string;
+      };
+      if (!res.ok) {
+        return {
+          ok: false,
+          channel: 'twilio_sms',
+          error: data.message || `Twilio SMS HTTP ${res.status}`,
+        };
+      }
+      return {
+        ok: true,
+        channel: 'twilio_sms',
+        providerMessageId: data.sid || '',
+      };
+    } catch (err) {
+      return {
+        ok: false,
+        channel: 'twilio_sms',
+        error: err instanceof Error ? err.message : 'Twilio SMS error',
+      };
+    }
+  }
+
+  const smsOrderTemplate = process.env.SMS_ORDER_DLT_TEMPLATE_ID?.trim() || '';
+  const fast2smsKey =
+    process.env.FAST2SMS_API_KEY?.trim() ||
+    ((process.env.SMS_PROVIDER?.trim() || '').toLowerCase() === 'fast2sms'
+      ? process.env.SMS_API_KEY?.trim() || ''
+      : '');
+  const senderId = process.env.SMS_SENDER_ID?.trim() || '';
+  if (fast2smsKey && senderId && smsOrderTemplate) {
+    try {
+      const res = await fetch('https://www.fast2sms.com/dev/bulkV2', {
+        method: 'POST',
+        headers: {
+          authorization: fast2smsKey,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          route: 'dlt',
+          sender_id: senderId,
+          message: smsOrderTemplate,
+          variables_values: `${order.order_number}|${formatINR(totalAmount)}|${invoiceUrl}`,
+          flash: 0,
+          numbers: tenDigits,
+        }),
+      });
+      const data = (await res.json().catch(() => ({}))) as {
+        return?: boolean;
+        request_id?: string;
+        message?: string[] | string;
+      };
+      if (!res.ok || data.return === false) {
+        return {
+          ok: false,
+          channel: 'fast2sms',
+          error: Array.isArray(data.message)
+            ? data.message.join(', ')
+            : String(data.message || `Fast2SMS HTTP ${res.status}`),
+        };
+      }
+      return {
+        ok: true,
+        channel: 'fast2sms',
+        providerMessageId: data.request_id || '',
+      };
+    } catch (err) {
+      return {
+        ok: false,
+        channel: 'fast2sms',
+        error: err instanceof Error ? err.message : 'Fast2SMS error',
+      };
+    }
+  }
+
+  return {
+    ok: false,
+    skipped: true,
+    unconfigured: true,
+    error: 'Order confirmation SMS gateway not configured.',
+  };
+}

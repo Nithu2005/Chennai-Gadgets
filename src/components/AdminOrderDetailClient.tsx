@@ -338,14 +338,14 @@ export function AdminOrderDetailClient({
           </div>
 
           <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={() => triggerPrint('label')}
+            <Link
+              href={`/admin/orders/${encodeURIComponent(order.id)}/label`}
+              target="_blank"
               className="min-h-[44px] inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-rg-primary hover:bg-rg-primary-hover text-xs font-bold text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rg-accent focus-visible:ring-offset-2"
             >
               <Printer className="w-4 h-4" />
               <span>Print Shipping Label</span>
-            </button>
+            </Link>
             <button
               type="button"
               onClick={() => triggerPrint('all')}
@@ -513,14 +513,14 @@ export function AdminOrderDetailClient({
                         </>
                       )}
                     </button>
-                    <button
-                      type="button"
-                      onClick={() => triggerPrint('label')}
+                    <Link
+                      href={`/admin/orders/${encodeURIComponent(order.id)}/label`}
+                      target="_blank"
                       className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-rg-primary hover:bg-rg-primary-hover text-white text-xs font-bold"
                     >
                       <Printer className="w-3.5 h-3.5" />
                       <span>Print Label</span>
-                    </button>
+                    </Link>
                   </div>
                 </div>
 

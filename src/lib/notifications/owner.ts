@@ -6,7 +6,10 @@ import {
   sendOwnerNewOrderEmail,
 } from '@/lib/email';
 import { formatINR } from '@/lib/format';
-import { sendAutomaticCustomerWhatsAppInvoice } from '@/lib/messaging/providers';
+import {
+  sendAutomaticCustomerSmsConfirmation,
+  sendAutomaticCustomerWhatsAppInvoice,
+} from '@/lib/messaging/providers';
 import { DEFAULT_STORE_SETTINGS, isOnlinePaymentMethod } from '@/lib/pricing';
 import { SITE_CONFIG } from '@/lib/siteConfig';
 import { createServiceRoleClient } from '@/lib/supabase/server';
@@ -553,6 +556,46 @@ export async function notifyOwnerForOrderOnce(
           'customer_whatsapp_invoice_failed',
           `Automatic WhatsApp invoice error: ${err instanceof Error ? err.message : 'unknown'}`
         );
+      }
+    })(),
+
+    // F) Automatic SMS Order + Invoice Link Confirmation (if Twilio / Fast2SMS DLT configured)
+    (async () => {
+      try {
+        const smsRes = await withRetry(
+          () =>
+            sendAutomaticCustomerSmsConfirmation({
+              order_number: order.order_number,
+              created_at: order.created_at,
+              customer_name: order.customer_name,
+              customer_phone: order.customer_phone,
+              shipping_address: order.shipping_address,
+              city: order.city,
+              state: order.state,
+              pincode: order.pincode,
+              items,
+              subtotal: order.subtotal,
+              total_amount: order.total_amount,
+              total: order.total_amount,
+              payment_method: order.payment_method,
+              payment_status: order.payment_status,
+              order_status: order.order_status,
+            }),
+          2,
+          250
+        );
+        if (smsRes.ok || !smsRes.skipped) {
+          await recordOrderEvent(
+            service,
+            order.id,
+            smsRes.ok ? 'customer_sms_sent' : 'customer_sms_failed',
+            smsRes.ok
+              ? `Order confirmation SMS sent (${smsRes.channel || 'sms'})`
+              : `Order confirmation SMS failed: ${smsRes.error || 'error'}`
+          );
+        }
+      } catch {
+        // Non-fatal
       }
     })(),
 

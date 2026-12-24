@@ -1595,7 +1595,8 @@ export function AdminDashboardClient({
                         </button>
 
                         <Link
-                          href={`/admin/orders/${encodeURIComponent(ord.id)}?print=label`}
+                          href={`/admin/orders/${encodeURIComponent(ord.id)}/label`}
+                          target="_blank"
                           className="inline-flex items-center gap-1 px-3 py-2 rounded-xl bg-rg-primary hover:bg-rg-primary-hover text-white text-xs font-bold"
                         >
                           <Printer className="w-3.5 h-3.5" />
@@ -1816,7 +1817,8 @@ export function AdminDashboardClient({
                       </span>
                     </button>
                     <Link
-                      href={`/admin/orders/${encodeURIComponent(selectedOrder.id)}?print=label`}
+                      href={`/admin/orders/${encodeURIComponent(selectedOrder.id)}/label`}
+                      target="_blank"
                       className="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl border border-rg-border bg-white hover:bg-rg-tile text-xs font-bold text-rg-rosewood"
                     >
                       <Printer className="w-3.5 h-3.5" />
